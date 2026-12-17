@@ -1,3 +1,5 @@
+use std::{cell::Cell, rc::Rc, sync::Arc};
+
 use pipewire::{channel::Sender, metadata::Metadata, proxy::Listener};
 use serde::Deserialize;
 use serde_json;
@@ -6,15 +8,17 @@ use crate::pw_backend::MsgToBackend;
 
 #[derive(Debug, Clone)]
 pub struct MetadataEntryState {
-    pub default_sink: Option<String>,
-    pub default_source: Option<String>,
+    pub default_sink: Option<Arc<str>>,
+    pub default_source: Option<Arc<str>>,
 }
 
+#[allow(unused)]
 #[derive(Debug)]
 pub struct MetadataEntry {
     pub proxy: Metadata,
     pub state: MetadataEntryState,
-    pub object_id: u32,
+    pub global_id: u32,
+    pub observed: Rc<Cell<bool>>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -38,6 +42,17 @@ fn get_default_name(key: &str, value: &str) -> (Option<String>, i32) {
 }
 
 impl MetadataEntry {
+    pub fn new(proxy: Metadata, global_id: u32) -> Self {
+        Self {
+            proxy,
+            state: MetadataEntryState {
+                default_sink: None,
+                default_source: None,
+            },
+            global_id,
+            observed: Rc::new(false.into()),
+        }
+    }
     pub fn handle_event(&mut self, _msg: MetadataEntryState) -> Option<MetadataEntryState> {
         let mut changed = false;
 
@@ -80,18 +95,18 @@ impl MetadataEntry {
                     && let (Some(name), exit) = get_default_name(key, json_str)
                 {
                     if key == def_source_key {
-                        _ = sender.send(MsgToBackend::MetadataEvent(
+                        _ = sender.send(MsgToBackend::_MetadataEvent(
                             id,
                             MetadataEntryState {
-                                default_source: Some(name),
+                                default_source: Some(Arc::from(name)),
                                 default_sink: None,
                             },
                         ));
                     } else if key == def_sink_key {
-                        _ = sender.send(MsgToBackend::MetadataEvent(
+                        _ = sender.send(MsgToBackend::_MetadataEvent(
                             id,
                             MetadataEntryState {
-                                default_sink: Some(name),
+                                default_sink: Some(Arc::from(name)),
                                 default_source: None,
                             },
                         ));

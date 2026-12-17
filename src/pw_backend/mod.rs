@@ -1,8 +1,8 @@
 pub mod backend;
 pub mod event;
 pub mod object;
-
-pub use backend::{Backend, MsgFromBackend, MsgToBackend};
+pub mod volume;
+pub use backend::{MixerBackend, MsgFromBackend, MsgToBackend};
 use pipewire::{self as pw, channel};
 use std::{cell::RefCell, rc::Rc, sync::mpsc::Sender as SenderStd};
 
@@ -18,7 +18,7 @@ pub fn run(
     let main_loop_weak = main_loop.downgrade();
 
     let registry_weak = registry.downgrade();
-    let backend = Rc::new(RefCell::new(Backend::new(pw_tx, tx, registry_weak)));
+    let backend = Rc::new(RefCell::new(MixerBackend::new(pw_tx, tx, registry_weak)));
 
     let _listener = core
         .add_listener_local()
@@ -27,7 +27,6 @@ pub fn run(
         })
         .error(move |id, seq, res, message| {
             eprintln!("error id:{} seq:{} res:{}: {}", id, seq, res, message);
-
             if id == 0
                 && let Some(main_loop) = main_loop_weak.upgrade()
             {

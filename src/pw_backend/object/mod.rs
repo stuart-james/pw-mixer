@@ -1,7 +1,12 @@
+pub mod device;
 pub mod metadata;
 pub mod node;
-use libspa::pod::{Value, ValueArray, object, property};
 
+use device::DeviceEntry;
+use metadata::MetadataEntry;
+use node::NodeEntry;
+
+use crate::pw_backend::{MsgFromBackend, MsgToBackend};
 use pipewire::{
     channel::Sender,
     metadata::Metadata,
@@ -9,13 +14,7 @@ use pipewire::{
     proxy::{Listener, Proxy, ProxyListener, ProxyT},
 };
 
-use crate::pw_backend::{MsgFromBackend, MsgToBackend};
-
-use metadata::MetadataEntry;
-use node::NodeEntry;
-
-use crate::pw_backend::object::metadata::MetadataEntryState;
-
+#[allow(unused)]
 pub struct TrackedEntry {
     pub listeners: Vec<Box<dyn Listener>>,
     pub object: TrackedObject,
@@ -37,43 +36,33 @@ impl TrackedEntry {
         self.listeners.push(listener);
     }
 }
+
 #[derive(Debug)]
 pub enum TrackedObject {
+    Device(DeviceEntry),
     Node(NodeEntry),
     Metadata(MetadataEntry),
 }
 
 impl TrackedObject {
-    pub fn new_node(node: Node, object_id: u32) -> Self {
-        Self::Node(NodeEntry {
-            proxy: node,
-            state: node::NodeEntryState {
-                info: None,
-                props: None,
-            },
-            object_id,
-        })
+    pub fn node(node: Node, object_id: u32) -> Self {
+        Self::Node(NodeEntry::new(node, object_id))
     }
-    pub fn new_metadata(metadata: Metadata, object_id: u32) -> Self {
-        Self::Metadata(MetadataEntry {
-            proxy: metadata,
-            state: MetadataEntryState {
-                default_sink: None,
-                default_source: None,
-            },
-            object_id,
-        })
+    pub fn metadata(metadata: Metadata, object_id: u32) -> Self {
+        Self::Metadata(MetadataEntry::new(metadata, object_id))
     }
     pub fn proxy(&self) -> &Proxy {
         match self {
             Self::Metadata(entry) => entry.proxy.upcast_ref(),
             Self::Node(entry) => entry.proxy.upcast_ref(),
+            Self::Device(entry) => entry.proxy.upcast_ref(),
         }
     }
     pub fn attach_listeners(&mut self, id: u32, sender: Sender<MsgToBackend>) -> Box<dyn Listener> {
         match self {
             Self::Metadata(entry) => entry.attach_listener(id, sender),
             Self::Node(entry) => entry.attach_listener(id, sender),
+            Self::Device(entry) => entry.attach_listener(id, sender),
         }
     }
 
@@ -81,7 +70,7 @@ impl TrackedObject {
     // Returns  External Event message from the object event handler
     pub fn handle_event(&mut self, event: MsgToBackend) -> Option<MsgFromBackend> {
         match event {
-            MsgToBackend::NodeEvent(_, msg) => {
+            MsgToBackend::_NodeEvent(_, msg) => {
                 if let Self::Node(entry) = self {
                     entry.handle_event(msg).map(MsgFromBackend::Node)
                 } else {
@@ -91,7 +80,7 @@ impl TrackedObject {
                     None
                 }
             }
-            MsgToBackend::MetadataEvent(_, msg) => {
+            MsgToBackend::_MetadataEvent(_, msg) => {
                 if let Self::Metadata(entry) = self {
                     entry.handle_event(msg).map(MsgFromBackend::Metadata)
                 } else {
@@ -101,6 +90,20 @@ impl TrackedObject {
                     None
                 }
             }
+            _ => None,
+        }
+    }
+    #[allow(unused)]
+    pub fn as_node(&self) -> Option<&NodeEntry> {
+        match self {
+            Self::Node(entry) => Some(entry),
+            _ => None,
+        }
+    }
+    #[allow(unused)]
+    pub fn as_device(&self) -> Option<&DeviceEntry> {
+        match self {
+            Self::Device(entry) => Some(entry),
             _ => None,
         }
     }
