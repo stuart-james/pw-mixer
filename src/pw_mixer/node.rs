@@ -1,4 +1,4 @@
-use std::{collections::HashMap, num::ParseIntError, sync::Arc};
+use std::{num::ParseIntError, sync::Arc};
 
 use super::{
     error::{AppError, ErrorKind},
@@ -113,7 +113,6 @@ impl NodeInfo {
 
 impl std::fmt::Display for NodeInfo {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let name = self.name.as_deref().unwrap_or("Unknown Name");
         write!(f, " ID: {}", self.id)?;
         if let Some(id) = &self.device_id {
             write!(f, "\n device_id: {id}")?;

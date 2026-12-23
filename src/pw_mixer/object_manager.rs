@@ -35,6 +35,7 @@ impl DeviceEntry {
         }
     }
 }
+
 pub struct MetadataEntry {
     pub default_source: Option<Arc<str>>,
     pub default_sink: Option<Arc<str>>,
@@ -48,10 +49,12 @@ impl MetadataEntry {
     }
 }
 pub struct TrackedProxyEntry {
+    #[allow(unused)]
     pub listeners: Vec<Box<dyn Listener>>,
     pub proxy: TrackedProxy,
 }
 pub enum TrackedProxy {
+    #[allow(unused)]
     Metadata(Metadata, MetadataEntry),
     Node(Node, NodeEntry),
     Device(Device, DeviceEntry),
@@ -63,7 +66,7 @@ impl TrackedProxy {
             _ => None,
         }
     }
-    pub fn as_node_entry_mut(&mut self) -> Option<&mut NodeEntry> {
+    fn as_node_entry_mut(&mut self) -> Option<&mut NodeEntry> {
         match self {
             Self::Node(_, e) => Some(e),
             _ => None,
@@ -75,13 +78,13 @@ impl TrackedProxy {
             _ => None,
         }
     }
-    pub fn as_metadata_mut(&mut self) -> Option<&mut MetadataEntry> {
+    fn as_metadata_mut(&mut self) -> Option<&mut MetadataEntry> {
         match self {
             Self::Metadata(_, e) => Some(e),
             _ => None,
         }
     }
-    pub fn as_device_entry_mut(&mut self) -> Option<&mut DeviceEntry> {
+    fn as_device_entry_mut(&mut self) -> Option<&mut DeviceEntry> {
         match self {
             Self::Device(_, e) => Some(e),
             _ => None,
@@ -116,13 +119,13 @@ impl ObjectManager {
             _ => None,
         })
     }
-    pub fn list_nodes(&self) -> Vec<NodeEntry> {
+    pub fn list_nodes(&self) -> Arc<[NodeEntry]> {
         self.objects
             .values()
             .filter_map(|item| item.proxy.as_node().map(|(_, entry)| entry).cloned())
             .collect()
     }
-    pub fn list_devices(&self) -> Vec<DeviceEntryInfo> {
+    pub fn list_devices(&self) -> Arc<[DeviceEntryInfo]> {
         self.objects
             .values()
             .filter_map(|item| {
@@ -133,16 +136,16 @@ impl ObjectManager {
             .collect()
     }
     pub fn get_device(&self, id: &u32) -> Option<&DeviceEntry> {
-        self.objects.get(id).and_then(|obj| match &obj.proxy {
-            TrackedProxy::Device(_, device) => Some(device),
-            _ => None,
-        })
+        self.objects
+            .get(id)
+            .and_then(|obj| obj.proxy.as_device())
+            .map(|(_, entry)| entry)
     }
     pub fn get_medatadata(&self, id: &u32) -> Option<&MetadataEntry> {
-        self.objects.get(id).and_then(|obj| match &obj.proxy {
-            TrackedProxy::Metadata(_, metadata) => Some(metadata),
-            _ => None,
-        })
+        self.objects
+            .get(id)
+            .and_then(|obj| obj.proxy.as_metadata())
+            .map(|(_, v)| v)
     }
     pub fn get_metadata_mut(&mut self, id: &u32) -> Option<&mut MetadataEntry> {
         self.objects.get_mut(id)?.proxy.as_metadata_mut()
@@ -159,7 +162,6 @@ impl ObjectManager {
                 _ => None,
             })
     }
-
     pub fn get_device_nodes(&self, proxy_id: &u32) -> Option<impl Iterator<Item = &NodeEntry>> {
         let device = self
             .objects
@@ -232,24 +234,18 @@ impl ObjectManager {
             OE::DeviceRoute { proxy_id, props } => {
                 if let Some(device) = props.device
                     && let Some(entry) = self.get_device_mut(&proxy_id)
-                {
-                    if entry
+                    && entry
                         .routes
                         .get(&device)
                         .is_some_and(|route| route == &props)
-                    {
-                        None
-                    } else {
-                        entry.routes.insert(device, props);
-                        Some(OC::DeviceRoute(proxy_id))
-                    }
-                } else {
-                    None
+                {
+                    entry.routes.insert(device, props);
                 }
+                None
             }
             OE::Removed(id) => {
                 self.objects.remove(&id);
-                None
+                Some(OC::Removed(id))
             }
         }
     }

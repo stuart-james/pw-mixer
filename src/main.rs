@@ -4,7 +4,6 @@ mod shell;
 use pw_mixer::{MixerEvent, PwBackendEvent, PwCommand, run};
 
 use pipewire::{self as pw};
-use std::cell::Cell;
 use std::io::{self, Write, stdout};
 use std::sync::mpsc::{self, channel};
 use std::thread;

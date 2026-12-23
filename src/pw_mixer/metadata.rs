@@ -5,23 +5,10 @@ use crate::pw_mixer::{
 use pipewire::{
     channel::Sender,
     metadata::Metadata,
-    proxy::{self, Listener},
+    proxy::{Listener},
 };
 use serde::Deserialize;
 use std::sync::Arc;
-
-#[derive(Debug, Clone)]
-pub struct MetadataEntryState {
-    pub default_sink: Option<Arc<str>>,
-    pub default_source: Option<Arc<str>>,
-}
-
-#[allow(unused)]
-#[derive(Debug)]
-pub struct MetadataEntry {
-    pub state: MetadataEntryState,
-    pub global_id: u32,
-}
 
 #[derive(Deserialize, Debug)]
 struct DefaultNode {

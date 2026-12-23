@@ -1,10 +1,12 @@
+use std::sync::Arc;
+
 use crate::pw_mixer::{
     device::{DeviceEntryInfo, DeviceRouteProps},
     error::AppError,
     metadata::MetadataChange,
     mixer::MixerState,
     node::NodeInfo,
-    object_manager::{DeviceEntry, NodeEntry},
+    object_manager::NodeEntry,
     volume::VolumeProps,
 };
 
@@ -53,8 +55,8 @@ pub enum PwBackendEvent {
 }
 
 pub struct VolumeChanged(pub u32, pub MixerState);
-pub struct ListNodesResp(pub Vec<NodeEntry>);
-pub struct ListDevicesResp(pub Vec<DeviceEntryInfo>);
+pub struct ListNodesResp(pub Arc<[NodeEntry]>);
+pub struct ListDevicesResp(pub Arc<[DeviceEntryInfo]>);
 pub struct GetNodeResp(pub u32, pub Option<NodeEntry>);
 pub struct GetDeviceResp(pub u32, pub Option<DeviceEntryInfo>);
 pub struct GetVolumeResp(pub u32, pub Option<VolumeProps>);
@@ -81,15 +83,9 @@ pub enum MixerEvent {
     DefaultSourceChanged(DefaultSourceChanged),
 }
 
-pub trait EventPayload<T>: Sized {
-    fn extract(event: &T) -> Option<&Self>;
-}
-
 pub enum ObjectChange {
-    DeviceRoute(u32),
     NodeParam(u32),
     NodeInfo(u32),
     Metadata(u32),
-    Error(u32),
     Removed(u32),
 }

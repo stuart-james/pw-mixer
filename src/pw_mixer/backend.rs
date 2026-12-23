@@ -4,7 +4,7 @@ use super::{
     device::{DeviceEntryInfo, DeviceRouteProps, add_device_listener},
     event as evt,
     metadata::add_metadata_listener,
-    mixer::{Mixer, MixerState},
+    mixer::Mixer,
     node::add_node_listener,
     object_manager::{
         DeviceEntry, MetadataEntry, NodeEntry, ObjectManager, TrackedProxy, TrackedProxyEntry,
@@ -175,7 +175,7 @@ impl Backend {
                     }
                     PWC::Graph(seq) => {
                         let mut out: Vec<(DeviceEntryInfo, Vec<NodeEntry>)> = Vec::new();
-                        for device in self.objects.list_devices() {
+                        for device in self.objects.list_devices().iter() {
                             if let Some(nodes) = self.objects.get_device_nodes(&device.id) {
                                 out.push((device.clone(), nodes.cloned().collect()));
                             }
