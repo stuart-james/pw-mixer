@@ -1,4 +1,9 @@
-use libspa::{self, param::ParamType, pod::deserialize::PodDeserializer};
+use libspa::{
+    self,
+    param::ParamType,
+    pod::{self, deserialize::PodDeserializer, property},
+    sys,
+};
 use pipewire::{
     channel::Sender,
     device::{Device, DeviceInfoRef},
@@ -14,12 +19,7 @@ use super::{
     event::{PwBackendEvent, PwObjectEvent},
     volume::VolumeProps,
 };
-
-#[derive(Debug, Clone)]
-pub enum DeviceEventMsg {
-    InfoChanged(DeviceEntryInfo),
-    RoutePropsChanged(DeviceRouteProps),
-}
+use crate::pw_mixer::pod::SpaProp;
 
 pub fn add_device_listener(
     proxy_id: u32,
@@ -27,52 +27,57 @@ pub fn add_device_listener(
     sender: Sender<PwBackendEvent>,
 ) -> Box<dyn Listener> {
     let sender_clone = sender.clone();
-    let listener = device.add_listener_local().info(move |info| {
-        let id = info.id();
-        if let Some(props) = get_updated_info(info) {
-            let _ = sender_clone.send(PwBackendEvent::Object(PwObjectEvent::DeviceInfo {
-                proxy_id,
-                info: props,
-            }));
-        }
-    });
-
-    let listener = listener
+    let listener = device
+        .add_listener_local()
+        .info(move |info| {
+            if let Some(props) = device_from_props(info) {
+                let _ = sender_clone.send(PwBackendEvent::Object(PwObjectEvent::DeviceInfo {
+                    proxy_id,
+                    info: props,
+                }));
+            }
+        })
         .param(move |_seq, type_id, _, _, param| {
             if ParamType::Route == type_id
-                && let Some(props) = get_updated_route_params(param)
+                && let Some(props) = parse_route_params(param)
             {
                 let _ = sender.send(PwBackendEvent::Object(PwObjectEvent::DeviceRoute {
                     proxy_id,
                     props,
                 }));
             };
-        })
-        .register();
+        });
 
-    device.subscribe_params(&[ParamType::Route]);
-    Box::new(listener)
+    Box::new(listener.register())
 }
-pub fn get_updated_info(new_info: &DeviceInfoRef) -> Option<DeviceEntryInfo> {
-    let props_iter = new_info.props()?.iter();
+
+pub fn device_from_props(info_props: &DeviceInfoRef) -> Option<DeviceEntryInfo> {
+    let dict = info_props
+        .props()
+        .and_then(|dict| (!dict.is_empty()).then_some(dict))?;
+
     let mut info = DeviceEntryInfo {
-        id: new_info.id(),
+        id: info_props.id(),
         description: None,
         name: None,
         media_class: None,
+        device_icon_name: None,
+        api_bluez_icon: None,
     };
-    for (k, v) in props_iter {
+    for (k, v) in dict.iter() {
         match k {
             "device.description" => info.description = Some(v.into()),
             "media.class" => info.media_class = Some(v.into()),
             "device.name" => info.name = Some(v.into()),
+            "api.bluez5.icon" => info.api_bluez_icon = Some(v.into()),
+            "device.icon-name" => info.device_icon_name = Some(v.into()),
             _ => {}
         }
     }
     Some(info)
 }
 
-pub fn get_updated_route_params(param: Option<&Pod>) -> Option<DeviceRouteProps> {
+pub fn parse_route_params(param: Option<&Pod>) -> Option<DeviceRouteProps> {
     let obj = match PodDeserializer::deserialize_from::<Value>(param?.as_bytes()) {
         Ok((_, libspa::pod::Value::Object(v))) => Some(v),
         Ok(_) => None,
@@ -84,6 +89,7 @@ pub fn get_updated_route_params(param: Option<&Pod>) -> Option<DeviceRouteProps>
 
     let mut out = DeviceRouteProps {
         index: None,
+        device: None,
         direction: None,
         volume: None,
         name: None,
@@ -110,6 +116,12 @@ pub fn get_updated_route_params(param: Option<&Pod>) -> Option<DeviceRouteProps>
                 out.index = Some(v);
             } else {
                 warn_bad_val("Int", "SPA_PARAM_ROUTE_index", &prop.value);
+            }
+        } else if libspa::sys::SPA_PARAM_ROUTE_device == prop.key {
+            if let Value::Int(v) = prop.value {
+                out.device = Some(v)
+            } else {
+                warn_bad_val("Id", "SPA_PARAM_ROUTE_device", &prop.value);
             }
         } else if libspa::sys::SPA_PARAM_ROUTE_name == prop.key {
             if let Value::String(v) = &prop.value {
@@ -138,6 +150,8 @@ pub struct DeviceEntryInfo {
     pub description: Option<Arc<str>>,
     pub name: Option<Arc<str>>,
     pub media_class: Option<Arc<str>>,
+    pub device_icon_name: Option<Arc<str>>,
+    pub api_bluez_icon: Option<Arc<str>>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -147,27 +161,61 @@ pub enum RouteDirection {
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct DeviceRouteProps {
+    pub name: Option<Arc<str>>,
     pub index: Option<i32>,
+    pub device: Option<i32>,
     pub direction: Option<RouteDirection>,
     pub volume: Option<VolumeProps>,
-    pub name: Option<Arc<str>>,
+}
+
+impl DeviceRouteProps {
+    pub fn into_pod(self) -> pod::Object {
+        let mut props: Vec<pod::Property> = Vec::new();
+
+        if let Some(index) = self.index {
+            props.push(pod::Property {
+                key: sys::SPA_PARAM_ROUTE_index,
+                flags: pod::PropertyFlags::empty(),
+                value: Value::Int(index),
+            });
+        }
+
+        if let Some(device) = self.device {
+            props.push(pod::Property {
+                key: sys::SPA_PARAM_ROUTE_device,
+                flags: pod::PropertyFlags::empty(),
+                value: Value::Int(device),
+            });
+        }
+        if let Some(volume) = &self.volume {
+            let volume_props = pod::Object {
+                type_: sys::SPA_TYPE_OBJECT_Props,
+                id: ParamType::Route.as_raw(),
+                properties: volume.to_pod_props(),
+            };
+            props.push(pod::property!(
+                SpaProp(sys::SPA_PARAM_ROUTE_props),
+                Object,
+                volume_props
+            ));
+        }
+        props.push(property!(SpaProp(sys::SPA_PARAM_ROUTE_save), Bool, true));
+        libspa::pod::Object {
+            type_: sys::SPA_TYPE_OBJECT_ParamRoute,
+            id: ParamType::Route.as_raw(),
+            properties: props,
+        }
+    }
 }
 
 impl Display for DeviceRouteProps {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let name = self.name.as_deref().unwrap_or("Unknown name");
-        writeln!(f, "Route Props")?;
-        writeln!(f, "Direction: {:?}", self.direction)?;
-        writeln!(f, "Name: {name}")?;
+        write!(f, " Direction: {:?}", self.direction)?;
+        write!(f, "\n Name: {name}")?;
         if let Some(volume) = &self.volume {
-            write!(f, "{volume}")?;
+            write!(f, "\n Volume:\n{volume}")?;
         }
         Ok(())
     }
-}
-
-#[derive(Debug, Clone)]
-pub struct DeviceEntryState {
-    pub route: Option<DeviceRouteProps>,
-    pub info: Arc<DeviceEntryInfo>,
 }

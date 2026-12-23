@@ -1,14 +1,19 @@
 mod backend;
+mod object_manager;
 mod device;
 mod error;
-mod event;
+pub mod event;
 mod metadata;
 mod node;
 mod volume;
-
-use std::{cell::RefCell, rc::Rc, sync::mpsc};
+mod pod;
+mod mixer;
 
 use pipewire::{self as pw};
+use std::{cell::RefCell, rc::Rc, sync::mpsc};
+
+pub use event::{MixerEvent, PwBackendEvent, PwCommand};
+pub use volume::VolumeProps;
 
 pub fn run(
     pw_rx: pw::channel::Receiver<event::PwBackendEvent>,

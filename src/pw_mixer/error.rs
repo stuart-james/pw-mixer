@@ -3,18 +3,20 @@ use std::error::Error;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
-    NodeInfoError,
-    DeserializeParamError,
+    NodeInfo,
+    DeserializeParam,
     /// Event subject not found
-    NotFoundError,
-    PodSerializationError,
+    PodSerialization,
+    SetVolume,
+    MixerNodeNotFound,
+    MixerNodeInvalid,
 }
 
 #[derive(Debug)]
 pub struct AppError {
     pub kind: ErrorKind,
     pub message: String,
-    pub source: Option<Box<dyn Error>>,
+    pub source: Option<Box<dyn Error + Send + Sync>>,
 }
 impl fmt::Display for AppError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -22,7 +24,11 @@ impl fmt::Display for AppError {
     }
 }
 impl AppError {
-    pub fn new(kind: ErrorKind, message: String, source: Option<Box<dyn Error>>) -> Self {
+    pub fn new(
+        kind: ErrorKind,
+        message: String,
+        source: Option<Box<dyn Error + Send + Sync>>,
+    ) -> Self {
         Self {
             kind,
             message,

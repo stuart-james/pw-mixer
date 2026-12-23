@@ -145,7 +145,6 @@ pub fn pw_thread(
                         state::NodeCmd::Volume(vol) => utils::volume_prop(vol),
                         state::NodeCmd::Mute(muted) => utils::mute_prop(muted),
                     };
-                    dbg!(&obj);
                     let values = pw::spa::pod::serialize::PodSerializer::serialize(
                         std::io::Cursor::new(Vec::new()),
                         &pw::spa::pod::Value::Object(obj),

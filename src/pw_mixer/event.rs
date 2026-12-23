@@ -1,12 +1,14 @@
 use crate::pw_mixer::{
-    backend::{DeviceEntry, NodeEntry, VolumeTarget},
     device::{DeviceEntryInfo, DeviceRouteProps},
     error::AppError,
     metadata::MetadataChange,
+    mixer::MixerState,
     node::NodeInfo,
+    object_manager::{DeviceEntry, NodeEntry},
     volume::VolumeProps,
 };
 
+#[derive(Debug, Clone)]
 pub enum PwObjectEvent {
     NodeParam {
         proxy_id: u32,
@@ -28,32 +30,59 @@ pub enum PwObjectEvent {
         proxy_id: u32,
         msg: MetadataChange,
     },
-    Error(AppError),
+    // Error(AppError),
     Removed(u32),
 }
 
+#[derive(Debug, Clone)]
 pub enum PwCommand {
-    ListNodes,
-    ListDevices,
+    ListNodes(u32),
+    ListDevices(u32),
+    GetDeviceRoutes(u32),
     GetNode(u32),
     GetDevice(u32),
     GetVolume(u32),
     SetVolume(u32, VolumeProps),
+    Graph(u32),
 }
 
+#[derive(Debug, Clone)]
 pub enum PwBackendEvent {
     Object(PwObjectEvent),
     Command(PwCommand),
 }
+
+pub struct VolumeChanged(pub u32, pub MixerState);
+pub struct ListNodesResp(pub Vec<NodeEntry>);
+pub struct ListDevicesResp(pub Vec<DeviceEntryInfo>);
+pub struct GetNodeResp(pub u32, pub Option<NodeEntry>);
+pub struct GetDeviceResp(pub u32, pub Option<DeviceEntryInfo>);
+pub struct GetVolumeResp(pub u32, pub Option<VolumeProps>);
+pub struct SetVolumeResp(pub u32, pub Result<(), AppError>);
+pub struct GraphResp(pub Vec<(DeviceEntryInfo, Vec<NodeEntry>)>);
+pub struct GetDeviceRoutesResp(pub u32, pub Option<Vec<DeviceRouteProps>>);
+pub struct ErrorResp(pub u32, pub AppError);
+pub struct DefaultSinkChanged(pub Option<u32>);
+pub struct DefaultSourceChanged(pub Option<u32>);
+
 pub enum MixerEvent {
+    GetNodeResp(GetNodeResp),
+    VolumeChanged(VolumeChanged),
+    Error(ErrorResp),
     Removed(u32),
-    VolumeChanged(u32, VolumeProps),
-    ListNodesResp(Vec<NodeEntry>),
-    ListDevicesResp(Vec<DeviceEntryInfo>),
-    GetNodeResp(u32, Option<NodeEntry>),
-    GetDeviceResp(u32, Option<DeviceEntryInfo>),
-    GetVolumeResp(u32, Option<VolumeProps>),
-    SetVolumeResp(u32, Result<(), AppError>),
+    ListNodesResp(u32, ListNodesResp),
+    ListDevicesResp(u32, ListDevicesResp),
+    GetDeviceResp(GetDeviceResp),
+    GetDeviceRoutesResp(GetDeviceRoutesResp),
+    GetVolumeResp(GetVolumeResp),
+    SetVolumeResp(SetVolumeResp),
+    GraphResp(u32, GraphResp),
+    DefaultSinkChanged(DefaultSinkChanged),
+    DefaultSourceChanged(DefaultSourceChanged),
+}
+
+pub trait EventPayload<T>: Sized {
+    fn extract(event: &T) -> Option<&Self>;
 }
 
 pub enum ObjectChange {

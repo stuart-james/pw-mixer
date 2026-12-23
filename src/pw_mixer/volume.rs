@@ -1,11 +1,12 @@
-use libspa::pod::serialize::GenError;
-use libspa::pod::{Object, Value, ValueArray, serialize::PodSerializer};
+use super::pod::SpaProp;
+use libspa::pod::{Object, Value, ValueArray};
 use libspa::utils::Id;
 use pipewire::spa::pod::{Property, property};
 
 use std::fmt::{Debug, Display};
 use std::sync::Arc;
 #[derive(Debug, Clone, PartialEq)]
+
 pub struct VolumeProps {
     pub mute: Option<bool>,
     pub monitor_mute: Option<bool>,
@@ -14,8 +15,22 @@ pub struct VolumeProps {
     pub channel_volumes: Option<Arc<[f32]>>,
     pub volume: Option<f32>,
 }
-
+impl Default for VolumeProps {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl VolumeProps {
+    pub fn new() -> Self {
+        Self {
+            mute: None,
+            monitor_mute: None,
+            monitor_volumes: None,
+            channel_map: None,
+            channel_volumes: None,
+            volume: None,
+        }
+    }
     pub fn from_pod_object(obj: &Object) -> Self {
         let mut out = VolumeProps {
             mute: None,
@@ -84,6 +99,25 @@ impl VolumeProps {
         }
         false
     }
+    pub fn to_merged(&self, other: &Self) -> Self {
+        let mut out = self.clone();
+        if self.volume != other.volume && other.volume.is_some() {
+            out.volume = other.volume;
+        }
+        if other.channel_volumes.is_some() {
+            out.channel_volumes = other.channel_volumes.clone()
+        }
+        if other.mute.is_some() && self.mute != other.mute {
+            out.mute = other.mute;
+        }
+        if other.monitor_mute.is_some() {
+            out.monitor_mute = other.monitor_mute;
+        }
+        if self.monitor_volumes.is_some() {
+            out.monitor_volumes = other.monitor_volumes.clone();
+        }
+        out
+    }
 }
 
 impl Display for VolumeProps {
@@ -91,7 +125,6 @@ impl Display for VolumeProps {
         if !self.is_not_empty() {
             return Ok(());
         }
-        writeln!(f, "Volume")?;
         if let Some(mute) = &self.mute {
             write!(f, "  Mute: {mute}")?;
         }
@@ -128,25 +161,11 @@ where
 {
     for (i, v) in vals.iter().enumerate() {
         if i > 0 {
-            write!(f, " ,")?;
+            write!(f, ", ")?;
         }
         write!(f, "{v}")?;
     }
     Ok(())
-}
-
-pub struct SpaProp(pub u32);
-
-impl SpaProp {
-    pub const CHANNEL_MAP: Self = Self(libspa::sys::SPA_PROP_channelMap);
-    pub const CHANNEL_VOLUMES: Self = Self(libspa::sys::SPA_PROP_channelVolumes);
-    pub const MONITOR_VOLUMES: Self = Self(libspa::sys::SPA_PROP_monitorVolumes);
-    pub const VOLUME: Self = Self(libspa::sys::SPA_PROP_volume);
-    pub const MUTE: Self = Self(libspa::sys::SPA_PROP_mute);
-    // pub const SOFT_MUTE: Self = Self(libspa::sys::SPA_PROP_softMute);
-    pub fn as_raw(&self) -> u32 {
-        self.0
-    }
 }
 
 pub fn volume_to_pod_props(props: VolumeProps) -> Vec<Property> {
@@ -179,12 +198,4 @@ pub fn volume_to_pod_props(props: VolumeProps) -> Vec<Property> {
         ));
     }
     properties
-}
-
-pub fn ser_object(obj: Object) -> Result<Vec<u8>, GenError> {
-    Ok(
-        PodSerializer::serialize(std::io::Cursor::new(Vec::new()), &Value::Object(obj))?
-            .0
-            .into_inner(),
-    )
 }

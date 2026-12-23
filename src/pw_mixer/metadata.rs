@@ -33,7 +33,7 @@ fn get_default_name(value: Option<&str>) -> Result<Option<Arc<str>>, AppError> {
         let node: serde_json::Result<DefaultNode> = serde_json::from_str(value);
         node.map_err(|e| {
             AppError::new(
-                ErrorKind::NodeInfoError,
+                ErrorKind::NodeInfo,
                 "Error getting parsing node default json".into(),
                 Some(Box::new(e)),
             )
@@ -44,6 +44,7 @@ fn get_default_name(value: Option<&str>) -> Result<Option<Arc<str>>, AppError> {
     }
 }
 
+#[derive(Debug, Clone)]
 pub enum MetadataChange {
     DefaultSink(Option<Arc<str>>),
     DefaultSource(Option<Arc<str>>),
@@ -77,10 +78,10 @@ pub fn add_metadata_listener(
                 }
                 (Some(_), _) => return 0,
             };
-            let _ = sender.send(match msg {
-                Ok(msg) => PwBackendEvent::Object(msg),
-                Err(e) => PwBackendEvent::Object(PwObjectEvent::Error(e)),
-            });
+            if let Ok(msg) = msg {
+                _ = sender.send(PwBackendEvent::Object(msg));
+            };
+            //Err(e) => PwBackendEvent::Object(PwObjectEvent::Error(e)),
             0
         })
         .register();
