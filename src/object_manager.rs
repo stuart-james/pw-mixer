@@ -1,5 +1,10 @@
-use super::{device::DeviceRouteProps, event::PwObjectEvent, node::NodeInfo, volume::VolumeProps};
-use crate::pw_mixer::{device::DeviceEntryInfo, event::ObjectChange, metadata::MetadataChange};
+use super::{
+    device::{DeviceEntryInfo, DeviceRouteProps},
+    event::{ObjectChange, PwObjectEvent},
+    metadata::MetadataChange,
+    node::NodeInfo,
+    volume::VolumeProps,
+};
 
 use pipewire::{device::Device, metadata::Metadata, node::Node, proxy::Listener};
 use std::{collections::HashMap, sync::Arc};

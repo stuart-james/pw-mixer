@@ -1,13 +1,14 @@
 use std::sync::Arc;
 
-use crate::pw_mixer::{
+
+use crate::{
     device::{DeviceEntryInfo, DeviceRouteProps},
     error::AppError,
     metadata::MetadataChange,
     mixer::MixerState,
     node::NodeInfo,
     object_manager::NodeEntry,
-    volume::VolumeProps,
+    VolumeProps,
 };
 
 #[derive(Debug, Clone)]
@@ -37,7 +38,7 @@ pub enum PwObjectEvent {
 }
 
 #[derive(Debug, Clone)]
-pub enum PwCommand {
+pub enum MixerCommand {
     ListNodes(u32),
     ListDevices(u32),
     GetDeviceRoutes(u32),
@@ -51,7 +52,7 @@ pub enum PwCommand {
 #[derive(Debug, Clone)]
 pub enum PwBackendEvent {
     Object(PwObjectEvent),
-    Command(PwCommand),
+    Command(MixerCommand),
 }
 
 pub struct VolumeChanged(pub u32, pub MixerState);

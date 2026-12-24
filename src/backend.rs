@@ -1,4 +1,4 @@
-use crate::pw_mixer::event::{ErrorResp, VolumeChanged};
+use super::event::{ErrorResp, VolumeChanged};
 
 use super::{
     device::{DeviceEntryInfo, DeviceRouteProps, add_device_listener},
@@ -109,7 +109,7 @@ impl Backend {
     }
     pub fn handle_event(&mut self, event: evt::PwBackendEvent) {
         use evt::MixerEvent as ME;
-        use evt::PwCommand as PWC;
+        use evt::MixerCommand as PWC;
         match event {
             evt::PwBackendEvent::Object(obj_evt) => match self.objects.handle_event(obj_evt) {
                 Some(evt::ObjectChange::Removed(id)) => {

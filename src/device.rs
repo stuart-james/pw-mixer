@@ -18,8 +18,8 @@ use std::{
 use super::{
     event::{PwBackendEvent, PwObjectEvent},
     volume::VolumeProps,
+    pod::SpaProp
 };
-use crate::pw_mixer::pod::SpaProp;
 
 pub fn add_device_listener(
     proxy_id: u32,
