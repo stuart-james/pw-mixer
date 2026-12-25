@@ -120,7 +120,11 @@ impl ObjectManager {
         self.objects.get_mut(id)?.object.as_node_entry_mut()
     }
     pub fn get_device_mut(&mut self, id: &u32) -> Option<&mut DeviceEntry> {
-        self.objects.get_mut(id)?.object.as_device_mut().map(|d| d.1)
+        self.objects
+            .get_mut(id)?
+            .object
+            .as_device_mut()
+            .map(|d| d.1)
     }
     pub fn get_node(&self, id: &u32) -> Option<(&Node, &NodeEntry)> {
         self.objects.get(id).and_then(|entry| match &entry.object {
@@ -128,21 +132,17 @@ impl ObjectManager {
             _ => None,
         })
     }
-    pub fn list_nodes(&self) -> Arc<[NodeEntry]> {
+    pub fn list_nodes(&self) -> impl Iterator<Item =&NodeEntry> {
         self.objects
             .values()
-            .filter_map(|item| item.object.as_node().map(|(_, entry)| entry).cloned())
-            .collect()
+            .filter_map(|item| item.object.as_node().map(|(_, entry)| entry))
     }
-    pub fn list_devices(&self) -> Arc<[DeviceEntryInfo]> {
-        self.objects
-            .values()
-            .filter_map(|item| {
-                item.object
-                    .as_device()
-                    .and_then(|(_, entry)| entry.info.clone())
-            })
-            .collect()
+    pub fn list_devices(&self) -> impl Iterator<Item = &DeviceEntryInfo> {
+        self.objects.values().filter_map(|item| {
+            item.object
+                .as_device()
+                .and_then(|(_, entry)| entry.info.as_ref())
+        })
     }
     pub fn get_device(&self, id: &u32) -> Option<&DeviceEntry> {
         self.objects

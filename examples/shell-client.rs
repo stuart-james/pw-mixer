@@ -66,11 +66,11 @@ pub fn run_pw_shell(rx: mpsc::Receiver<MixerMsgFrom>, pw_tx: pw::channel::Sender
                     }
                     MixerMsgTo::GetVolume(id) => {
                         while let Ok(resp) = rx.recv_timeout(Duration::from_millis(200)) {
-                            if let MixerMsgFrom::GetVolumePropsResp(msg) = resp
+                            if let MixerMsgFrom::GetVolumeResp(msg) = resp
                                 && id == &msg.0
                             {
                                 if let Some(vol) = msg.1 {
-                                    println!("Volume for ({})\n{}\n", id, vol)
+                                    println!("ID: {} Volume: {}, Muted: {}", id, vol.0, vol.1);
                                 } else {
                                     println!("Could not find volume for id {}", id);
                                 }

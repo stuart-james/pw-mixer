@@ -16,7 +16,7 @@ pub use event::{MixerCommand as MixerMsgTo, MixerEvent as MixerMsgFrom, PwBacken
 pub use volume::VolumeProps;
 
 pub fn mixer_cmd(cmd: MixerMsgTo) -> PwBackendEvent {
-  PwBackendEvent::Command(cmd)
+    PwBackendEvent::Command(cmd)
 }
 
 pub fn start_mixer_backend(
@@ -50,11 +50,12 @@ pub fn start_mixer_backend(
             }
         })
         .register();
+
     let backend_weak = Rc::downgrade(&backend);
     let _listener = registry
         .add_listener_local()
         .global(move |global| {
-            let backend = backend_weak.upgrade().unwrap();
+            let backend = backend_weak.upgrade().unwrap(); 
             _ = backend.borrow_mut().handle_global(global);
         })
         .register();

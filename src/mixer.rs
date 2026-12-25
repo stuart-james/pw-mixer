@@ -18,16 +18,40 @@ pub enum VolumeTarget {
 }
 
 #[derive(Debug, Clone)]
+pub enum NodeKind {
+  Stream,
+  Source,
+  Sink,
+}
+
+impl NodeKind {
+  pub fn from_str(media_class: &str) -> Option<Self>{
+    match media_class{
+      "Audio/Source" => Some(Self::Source),
+      "Audio/Stream" => Some(Self::Stream),
+      "Audio/Sink" => Some(Self::Sink),
+      _ => None
+    }
+  } 
+}
+
+
+#[derive(Debug, Clone)]
 pub struct MixerState {
     pub id: u32,
     pub volume_target: VolumeTarget,
-    pub volume: VolumeProps,
+    pub props: VolumeProps,
+    pub volume: Option<f32>, 
+    pub kind: NodeKind
 }
 
 impl std::fmt::Display for MixerState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, " ID: {}", self.id)?;
-        write!(f, "\n Volume:\n{}", self.volume)?;
+        if let Some(vol) = self.volume{
+          write!(f, "\n Volume: {:.2}", vol)?;
+        }
+        write!(f, "\n Props:\n{}", self.props)?;
         write!(f, "\n Volume Target: {:?}", self.volume_target)?;
 
         Ok(())
@@ -66,7 +90,7 @@ impl Mixer {
       let metadata = objects.get_medatadata(&id).expect("Metadata to be registered");
       let mut changed = (None, None);
       if let Some(default_source) = &metadata.default_source {
-        let id = objects.list_nodes().iter().find_map(|node| 
+        let id = objects.list_nodes().find_map(|node| 
           node.info.as_ref()
           .and_then(|info| info.name.as_deref())
           .is_some_and(|name| name == default_source.deref())
@@ -78,7 +102,7 @@ impl Mixer {
         }      
       }
       if let Some(default_sink) = &metadata.default_sink {
-        let id = objects.list_nodes().iter().find_map(|node| 
+        let id = objects.list_nodes().find_map(|node| 
           node.info.as_ref()
           .and_then(|info| info.name.as_deref())
           .is_some_and(|name| name == default_sink.deref())
@@ -129,14 +153,14 @@ impl Mixer {
                 device_id,
                 route_device,
             } => {
-                let (device, entry) = objects.get_device_with_global_id(&device_id).ok_or(AppError{
+                let (device, entry) = objects.get_device_with_global_id(device_id).ok_or(AppError{
                   kind: ErrorKind::MixerDeviceNotFound,
                   message: format!("Device for Node ({}) is not regesterd in OM", node_entry.1.proxy_id),
                   source: None,
                 })?;
                 let route = entry
                         .routes
-                        .get(&route_device)
+                        .get(route_device)
                         .ok_or(AppError{
                   kind: ErrorKind::MixerDeviceNotFound,
                   message: format!("Device Route wtih ID {} for Node ({}) is not regesterd in OM", route_device, node_entry.1.proxy_id),
@@ -198,7 +222,6 @@ impl Mixer {
         })?;
         Self::set_volume_target_param(&state.volume_target, &vol, entry, objects)
     }
-
     pub fn set_volume(
         &self,
         id: u32,
@@ -220,14 +243,14 @@ impl Mixer {
 
         let mut volume_props = VolumeProps::new(); 
         if mute.is_some() 
-          && state.volume.mute.is_some(){
+          && state.props.mute.is_some(){
             volume_props.mute = mute 
         }
         if let Some(next_vol) = vol { 
-          if state.volume.volume.is_some(){
+          if state.props.volume.is_some(){
            volume_props.volume = vol;
           } 
-          if let Some(curr_channel_vols) = &state.volume.channel_volumes {
+          if let Some(curr_channel_vols) = &state.props.channel_volumes {
             volume_props.channel_volumes.replace(
               curr_channel_vols.iter().map(|_| next_vol).collect()
               );
@@ -245,9 +268,9 @@ impl Mixer {
       self.cache.values_mut().filter_map(move |state| {
         if let VolumeTarget::Route { device_id: item_device_id, route_device: item_route_device } = state.volume_target && 
           device_id == &item_device_id && route_device == &item_route_device
-          && route_entry.volume.as_ref().is_some_and(|vol| vol != &state.volume) 
+          && route_entry.volume.as_ref().is_some_and(|vol| vol != &state.props) 
         {
-          state.volume = route_entry.volume.as_ref().cloned().unwrap_or_default();
+          state.props = route_entry.volume.as_ref().cloned().unwrap_or_default();
           Some(&*state)
         }else {
           None
@@ -258,8 +281,8 @@ impl Mixer {
         &mut self,
         node_id: u32,
         objects: &ObjectManager,
-    ) -> Result<&MixerState, AppError> {
-
+    ) -> Result<Option<&MixerState>, AppError> {
+        
         let node = objects.get_node(&node_id).ok_or(AppError::new(
             ErrorKind::MixerNodeNotFound, 
             format!("Could not update mixer state. Node ({node_id}) not registered in ObjectManager"), 
@@ -267,19 +290,30 @@ impl Mixer {
           )?.1;
 
         let volume_target = Self::resolve_node_target( node);
-        match self.cache.entry(node.proxy_id) {
+        let out = match self.cache.entry(node.proxy_id) {
           Entry::Occupied(entry) =>{
             let state = entry.into_mut();
             if volume_target != state.volume_target {
               state.volume_target = volume_target;
             }            
-            Ok(state)
+            Some(&*state)
           }
           Entry::Vacant(entry) => {
-            let state = entry.insert(MixerState { id: node_id, volume_target, volume: node.volume.as_ref().cloned().unwrap_or_default()});
-            Ok(state)
+            node.info
+              .as_ref()
+              .and_then(|info| info.media_class.as_deref())
+              .and_then(NodeKind::from_str)
+              .map(|kind| MixerState { 
+                id: node_id, 
+                volume_target, 
+                props: node.volume.as_ref().cloned().unwrap_or_default(), 
+                volume: node.volume.as_ref().and_then(|vol| vol.linear_volume()),
+                kind
+              })
+              .map(|state| &*entry.insert(state))
           }
-        }
+        };
+        Ok(out)
     }
     pub fn get_node_volume(target: &VolumeTarget, node: &NodeEntry,objects: &ObjectManager) -> VolumeProps{
       match target {
@@ -310,8 +344,9 @@ impl Mixer {
       match self.cache.entry(node.proxy_id) {
         Entry::Occupied(entry) => {
           let state = entry.into_mut(); 
-          if &state.volume != new_volume {
-            state.volume = new_volume.clone();
+          if &state.props != new_volume {
+            state.props = new_volume.clone();
+            state.volume = new_volume.linear_volume();
             Ok(Some(state) )
           }else {
             Ok(None)
@@ -319,26 +354,29 @@ impl Mixer {
         }
         Entry::Vacant(entry) => {
           let volume_target = Self::resolve_node_target(node);
-          let volume = Self::get_node_volume(&volume_target, node, objects) ;
-          let state = entry.insert(
-              MixerState { id: node.proxy_id, volume_target, volume}
-            );
-          Ok(Some(state))
+          let props = Self::get_node_volume(&volume_target, node, objects) ;
+          Ok(node.info
+              .as_ref()
+              .and_then(|info| info.media_class.as_deref())
+              .and_then(NodeKind::from_str)
+              .map(|kind| MixerState { 
+                id: node_id, 
+                volume_target, 
+                props,
+                volume: node.volume.as_ref().and_then(|vol| vol.linear_volume()),
+                kind 
+              })
+              .map(|state| &*entry.insert(state))
+          )
         }
       }
     }
-    pub fn get_volume_props(&self, node_id: u32) -> Option<VolumeProps> { 
-      Some(self.cache.get(&node_id)?.volume.clone())
+    pub fn get_volume_state(&self, node_id: u32) -> Option<&MixerState> {
+      self.cache.get(&node_id)
     }
     pub fn get_volume(&self, node_id: u32) -> Option<(f32, bool)> {
       let state = self.cache.get(&node_id)?;
-      let vol = state.volume
-        .channel_volumes
-        .as_ref()
-        .and_then(|vols| vols.first())
-        .cloned()
-        .or(state.volume.volume)?;
-
-      Some((vol.cbrt(), state.volume.mute.unwrap_or(false)))
+      Some((state.volume?, state.props.mute?))
     }
 }
+

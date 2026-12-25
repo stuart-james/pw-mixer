@@ -94,6 +94,14 @@ impl VolumeProps {
         }
         out
     }
+    pub fn linear_volume(&self) -> Option<f32> {
+        self.channel_volumes
+            .as_deref()
+            .and_then(|v| v.first())
+            .cloned()
+            .or(self.volume)
+            .map(|v| v.cbrt())
+    }
 }
 
 impl Display for VolumeProps {

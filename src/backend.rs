@@ -117,9 +117,7 @@ impl Backend {
                         self.mixer
                             .reconcile_device_node_state(&dev_id, &route_dev, &self.objects);
                     for item in changed {
-                        self.tx
-                            .send(ME::VolumeChanged(VolumeChanged(item.id, item.clone())))
-                            .unwrap()
+                        let _ = self.tx.send(ME::VolumeChanged(VolumeChanged(item.clone())));
                     }
                 }
                 Some(evt::ObjectChange::Removed(id)) => {
@@ -130,7 +128,7 @@ impl Backend {
                         Ok(Some(state)) => {
                             let _ = self
                                 .tx
-                                .send(ME::VolumeChanged(VolumeChanged(proxy_id, state.clone())));
+                                .send(ME::VolumeChanged(VolumeChanged(state.clone())));
                         }
                         Err(e) => {
                             let _ = self.tx.send(ME::Error(ErrorResp(proxy_id, e)));
@@ -154,15 +152,21 @@ impl Backend {
             },
             evt::PwBackendEvent::Command(cmd) => {
                 let msg = match cmd {
-                    PWC::ListDevices(seq) => {
-                        ME::ListDevicesResp(seq, evt::ListDevicesResp(self.objects.list_devices()))
-                    }
-                    PWC::ListNodes(seq) => {
-                        ME::ListNodesResp(seq, evt::ListNodesResp(self.objects.list_nodes()))
-                    }
+                    PWC::EnumMixer(seq) => ME::EnumMixerResp(
+                        seq,
+                        evt::EnumMixerResp(self.mixer.cache.values().cloned().collect()),
+                    ),
+                    PWC::ListDevices(seq) => ME::ListDevicesResp(
+                        seq,
+                        evt::ListDevicesResp(self.objects.list_devices().cloned().collect()),
+                    ),
+                    PWC::ListNodes(seq) => ME::ListNodesResp(
+                        seq,
+                        evt::ListNodesResp(self.objects.list_nodes().cloned().collect()),
+                    ),
                     PWC::GetVolumeProps(id) => ME::GetVolumePropsResp(evt::GetVolumePropsResp(
                         id,
-                        self.mixer.get_volume_props(id),
+                        self.mixer.get_volume_state(id).cloned(),
                     )),
                     PWC::SetVolumeProps(id, vol) => {
                         ME::SetVolumePropsResp(evt::SetVolumePropsResp(
@@ -194,7 +198,7 @@ impl Backend {
                     }
                     PWC::Graph(seq) => {
                         let mut out: Vec<(DeviceEntryInfo, Vec<NodeEntry>)> = Vec::new();
-                        for device in self.objects.list_devices().iter() {
+                        for device in self.objects.list_devices() {
                             if let Some(nodes) = self.objects.get_device_nodes(&device.id) {
                                 out.push((device.clone(), nodes.cloned().collect()));
                             }

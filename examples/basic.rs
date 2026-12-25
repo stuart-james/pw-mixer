@@ -13,7 +13,7 @@ fn main() {
 
     while let Ok(msg) = rx.recv() {
         if let MixerMsgFrom::VolumeChanged(vol) = msg {
-            println!("Volume changed ({})\n{}", vol.0, vol.1);
+            println!("Volume Changed\n{}", vol);
         }
     }
 }
