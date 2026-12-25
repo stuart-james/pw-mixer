@@ -101,7 +101,7 @@ pub enum MixerEvent {
     EnumMixerResp(u32,EnumMixerResp),
     MixerNodeAdded{
       state: MixerState, 
-      info: Option<NodeInfo>, 
+      info: NodeInfo, 
     },
 }
 
