@@ -137,7 +137,24 @@ impl Backend {
                     }
                 }
                 Some(evt::ObjectChange::NodeInfo(proxy_id)) => {
-                    _ = self.mixer.on_node_info_changed(proxy_id, &self.objects);
+                    match self.mixer.on_node_info_changed(proxy_id, &self.objects) {
+                        Ok(Some((state, true))) => self
+                            .tx
+                            .send(ME::MixerNodeAdded {
+                                state: state.clone(),
+                                info: self
+                                    .objects
+                                    .get_node(&state.id)
+                                    .map(|(_, node)| node.info.clone())
+                                    .expect("Node should be registered and have info"),
+                            })
+                            .unwrap(),
+                        Err(e) => self
+                            .tx
+                            .send(ME::Error(evt::ErrorResp(proxy_id, e)))
+                            .unwrap(),
+                        _ => {}
+                    }
                 }
                 Some(evt::ObjectChange::Metadata(id)) => {
                     let changes = self.mixer.handle_metadata(id, &self.objects);

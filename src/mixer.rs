@@ -281,7 +281,7 @@ impl Mixer {
         &mut self,
         node_id: u32,
         objects: &ObjectManager,
-    ) -> Result<Option<&MixerState>, AppError> {
+    ) -> Result<Option<(&MixerState, bool)>, AppError> {
         
         let node = objects.get_node(&node_id).ok_or(AppError::new(
             ErrorKind::MixerNodeNotFound, 
@@ -296,7 +296,7 @@ impl Mixer {
             if volume_target != state.volume_target {
               state.volume_target = volume_target;
             }            
-            Some(&*state)
+            Some((&*state, false))
           }
           Entry::Vacant(entry) => {
             node.info
@@ -310,7 +310,7 @@ impl Mixer {
                 volume: node.volume.as_ref().and_then(|vol| vol.linear_volume()),
                 kind
               })
-              .map(|state| &*entry.insert(state))
+              .map(|state| (&*entry.insert(state), true))
           }
         };
         Ok(out)

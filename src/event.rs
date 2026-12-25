@@ -98,7 +98,11 @@ pub enum MixerEvent {
     GraphResp(u32, GraphResp),
     DefaultSinkChanged(DefaultSinkChanged),
     DefaultSourceChanged(DefaultSourceChanged),
-    EnumMixerResp(u32,EnumMixerResp)
+    EnumMixerResp(u32,EnumMixerResp),
+    MixerNodeAdded{
+      state: MixerState, 
+      info: Option<NodeInfo>, 
+    },
 }
 
 impl Display for VolumeChanged {
