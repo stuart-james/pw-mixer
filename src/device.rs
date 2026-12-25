@@ -65,7 +65,6 @@ pub fn device_from_props(info_props: &DeviceInfoRef) -> Option<DeviceEntryInfo> 
         api_bluez_icon: None,
     };
     for (k, v) in dict.iter() {
-        println!("{k}: {v}");
         match k {
             "device.description" => info.description = Some(v.into()),
             "media.class" => info.media_class = Some(v.into()),
