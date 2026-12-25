@@ -145,7 +145,7 @@ impl Backend {
                                 info: self
                                     .objects
                                     .get_node(&state.id)
-                                    .map(|(_, node)| node.info.clone())
+                                    .and_then(|(_, node)| node.info.clone())
                                     .expect("Node should be registered and have info"),
                             })
                             .unwrap(),
