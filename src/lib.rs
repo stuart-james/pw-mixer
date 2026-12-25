@@ -9,7 +9,7 @@ mod object_manager;
 mod pod;
 mod volume;
 
-use pipewire::{self as pw};
+use pipewire::{self as pw, channel::{Receiver, Sender}};
 use std::{cell::RefCell, rc::Rc, sync::mpsc};
 
 pub use event::{MixerCommand as MixerMsgTo, MixerEvent as MixerMsgFrom, PwBackendEvent};
@@ -17,6 +17,10 @@ pub use volume::VolumeProps;
 
 pub fn mixer_cmd(cmd: MixerMsgTo) -> PwBackendEvent {
     PwBackendEvent::Command(cmd)
+}
+
+pub fn pw_channel() -> (Sender<PwBackendEvent>, Receiver<PwBackendEvent>) {
+  pw::channel::channel()
 }
 
 pub fn start_mixer_backend(
@@ -55,7 +59,7 @@ pub fn start_mixer_backend(
     let _listener = registry
         .add_listener_local()
         .global(move |global| {
-            let backend = backend_weak.upgrade().unwrap(); 
+            let backend = backend_weak.upgrade().unwrap();
             _ = backend.borrow_mut().handle_global(global);
         })
         .register();
@@ -70,3 +74,4 @@ pub fn start_mixer_backend(
 
     Ok(())
 }
+
