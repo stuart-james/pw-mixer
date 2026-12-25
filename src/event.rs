@@ -45,6 +45,7 @@ pub enum MixerCommand {
     GetNode(u32),
     GetDevice(u32),
     GetVolume(u32),
+    GetVolumeProps(u32),
     SetVolumeProps(u32, VolumeProps),
     SetVolume { id: u32, volume: Option<f32>, mute: Option<bool> },
     Graph(u32),
