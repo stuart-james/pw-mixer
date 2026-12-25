@@ -74,4 +74,6 @@ pub fn start_mixer_backend(
 
     Ok(())
 }
+pub type MixerBackendTx = Sender<PwBackendEvent>;
+pub type MixerBackendRx = Receiver<PwBackendEvent>;
 
