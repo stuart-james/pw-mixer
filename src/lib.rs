@@ -15,6 +15,10 @@ use std::{cell::RefCell, rc::Rc, sync::mpsc};
 pub use event::{MixerCommand as MixerMsgTo, MixerEvent as MixerMsgFrom, PwBackendEvent};
 pub use volume::VolumeProps;
 
+pub fn mixer_cmd(cmd: MixerMsgTo) -> PwBackendEvent {
+  PwBackendEvent::Command(cmd)
+}
+
 pub fn start_mixer_backend(
     pw_rx: pw::channel::Receiver<event::PwBackendEvent>,
     pw_tx: pw::channel::Sender<event::PwBackendEvent>,

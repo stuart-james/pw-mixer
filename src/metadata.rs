@@ -1,12 +1,8 @@
-use crate::pw_mixer::{
+use crate::{
     error::{AppError, ErrorKind},
     event::{PwBackendEvent, PwObjectEvent},
 };
-use pipewire::{
-    channel::Sender,
-    metadata::Metadata,
-    proxy::{Listener},
-};
+use pipewire::{channel::Sender, metadata::Metadata, proxy::Listener};
 use serde::Deserialize;
 use std::sync::Arc;
 

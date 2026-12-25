@@ -6,8 +6,12 @@ use super::{
     volume::VolumeProps,
 };
 
+use libspa::param::ParamType;
 use pipewire::{device::Device, metadata::Metadata, node::Node, proxy::Listener};
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, hash_map::Entry},
+    sync::Arc,
+};
 #[derive(Debug, Clone)]
 
 pub struct NodeEntry {
@@ -53,18 +57,18 @@ impl MetadataEntry {
         }
     }
 }
-pub struct TrackedProxyEntry {
+pub struct TrackedObjectEntry {
     #[allow(unused)]
     pub listeners: Vec<Box<dyn Listener>>,
-    pub proxy: TrackedProxy,
+    pub object: TrackedEntryKind,
 }
-pub enum TrackedProxy {
+pub enum TrackedEntryKind {
     #[allow(unused)]
     Metadata(Metadata, MetadataEntry),
     Node(Node, NodeEntry),
     Device(Device, DeviceEntry),
 }
-impl TrackedProxy {
+impl TrackedEntryKind {
     pub fn as_node(&self) -> Option<(&Node, &NodeEntry)> {
         match self {
             Self::Node(p, e) => Some((p, e)),
@@ -89,9 +93,9 @@ impl TrackedProxy {
             _ => None,
         }
     }
-    fn as_device_entry_mut(&mut self) -> Option<&mut DeviceEntry> {
+    fn as_device_mut(&mut self) -> Option<(&Device, &mut DeviceEntry)> {
         match self {
-            Self::Device(_, e) => Some(e),
+            Self::Device(p, e) => Some((p, e)),
             _ => None,
         }
     }
@@ -104,7 +108,7 @@ impl TrackedProxy {
 }
 
 pub struct ObjectManager {
-    objects: HashMap<u32, TrackedProxyEntry>,
+    objects: HashMap<u32, TrackedObjectEntry>,
 }
 impl ObjectManager {
     pub fn new() -> Self {
@@ -113,28 +117,28 @@ impl ObjectManager {
         }
     }
     pub fn get_node_mut(&mut self, id: &u32) -> Option<&mut NodeEntry> {
-        self.objects.get_mut(id)?.proxy.as_node_entry_mut()
+        self.objects.get_mut(id)?.object.as_node_entry_mut()
     }
     pub fn get_device_mut(&mut self, id: &u32) -> Option<&mut DeviceEntry> {
-        self.objects.get_mut(id)?.proxy.as_device_entry_mut()
+        self.objects.get_mut(id)?.object.as_device_mut().map(|d| d.1)
     }
     pub fn get_node(&self, id: &u32) -> Option<(&Node, &NodeEntry)> {
-        self.objects.get(id).and_then(|entry| match &entry.proxy {
-            TrackedProxy::Node(node, obj) => Some((node, obj)),
+        self.objects.get(id).and_then(|entry| match &entry.object {
+            TrackedEntryKind::Node(node, obj) => Some((node, obj)),
             _ => None,
         })
     }
     pub fn list_nodes(&self) -> Arc<[NodeEntry]> {
         self.objects
             .values()
-            .filter_map(|item| item.proxy.as_node().map(|(_, entry)| entry).cloned())
+            .filter_map(|item| item.object.as_node().map(|(_, entry)| entry).cloned())
             .collect()
     }
     pub fn list_devices(&self) -> Arc<[DeviceEntryInfo]> {
         self.objects
             .values()
             .filter_map(|item| {
-                item.proxy
+                item.object
                     .as_device()
                     .and_then(|(_, entry)| entry.info.clone())
             })
@@ -143,24 +147,24 @@ impl ObjectManager {
     pub fn get_device(&self, id: &u32) -> Option<&DeviceEntry> {
         self.objects
             .get(id)
-            .and_then(|obj| obj.proxy.as_device())
+            .and_then(|obj| obj.object.as_device())
             .map(|(_, entry)| entry)
     }
     pub fn get_medatadata(&self, id: &u32) -> Option<&MetadataEntry> {
         self.objects
             .get(id)
-            .and_then(|obj| obj.proxy.as_metadata())
+            .and_then(|obj| obj.object.as_metadata())
             .map(|(_, v)| v)
     }
     pub fn get_metadata_mut(&mut self, id: &u32) -> Option<&mut MetadataEntry> {
-        self.objects.get_mut(id)?.proxy.as_metadata_mut()
+        self.objects.get_mut(id)?.object.as_metadata_mut()
     }
 
     pub fn get_device_with_global_id(&self, device_id: &u32) -> Option<(&Device, &DeviceEntry)> {
         self.objects
             .iter()
-            .find_map(|(_, entry)| match &entry.proxy {
-                TrackedProxy::Device(device, obj) => obj
+            .find_map(|(_, entry)| match &entry.object {
+                TrackedEntryKind::Device(device, obj) => obj
                     .info
                     .as_ref()
                     .and_then(|info| (&info.id == device_id).then_some((device, obj))),
@@ -171,10 +175,10 @@ impl ObjectManager {
         let device = self
             .objects
             .get(proxy_id)
-            .and_then(|tracked| tracked.proxy.as_device())?
+            .and_then(|tracked| tracked.object.as_device())?
             .1;
         let nodes = self.objects.values().filter_map(|obj| {
-            obj.proxy.as_node().and_then(|(_, entry)| {
+            obj.object.as_node().and_then(|(_, entry)| {
                 let info = entry.info.as_ref()?;
                 let route_device =
                     (info.device_id? == device.id).then_some(info.card_profile_device?)?;
@@ -230,12 +234,30 @@ impl ObjectManager {
                     None
                 }
             }
-            OE::DeviceInfo { proxy_id, info } => {
-                if let Some(entry) = self.get_device_mut(&proxy_id) {
-                    entry.info = Some(info);
+            OE::DeviceInfo {
+                proxy_id,
+                info,
+                params_changed,
+            } => match self.objects.entry(proxy_id) {
+                Entry::Occupied(item) => {
+                    let (proxy, device_entry) = item
+                        .into_mut()
+                        .object
+                        .as_device_mut()
+                        .expect("Expected tracked object to be Device");
+                    if device_entry.info.is_some() {
+                        device_entry.info = info;
+                    }
+                    if params_changed {
+                        proxy.enum_params(0, Some(ParamType::Route), 0, u32::MAX);
+                    }
+                    None
                 }
-                None
-            }
+                Entry::Vacant(_) => {
+                    eprintln!("Device ({proxy_id}) should have an OM entry");
+                    None
+                }
+            },
             OE::DeviceRoute { proxy_id, props } => {
                 if let Some(device) = props.device
                     && let Some(entry) = self.get_device_mut(&proxy_id)
@@ -254,7 +276,7 @@ impl ObjectManager {
             }
         }
     }
-    pub fn register_proxy(&mut self, id: u32, entry: TrackedProxyEntry) {
+    pub fn register_proxy(&mut self, id: u32, entry: TrackedObjectEntry) {
         self.objects.insert(id, entry);
     }
 }

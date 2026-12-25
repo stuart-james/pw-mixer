@@ -6,7 +6,7 @@ use libspa::{
 };
 use pipewire::{
     channel::Sender,
-    device::{Device, DeviceInfoRef},
+    device::{Device, DeviceChangeMask, DeviceInfoRef},
     proxy::Listener,
     spa::pod::{Pod, Value},
 };
@@ -17,8 +17,8 @@ use std::{
 
 use super::{
     event::{PwBackendEvent, PwObjectEvent},
+    pod::SpaProp,
     volume::VolumeProps,
-    pod::SpaProp
 };
 
 pub fn add_device_listener(
@@ -29,13 +29,14 @@ pub fn add_device_listener(
     let sender_clone = sender.clone();
     let listener = device
         .add_listener_local()
-        .info(move |info| {
-            if let Some(props) = device_from_props(info) {
-                let _ = sender_clone.send(PwBackendEvent::Object(PwObjectEvent::DeviceInfo {
-                    proxy_id,
-                    info: props,
-                }));
-            }
+        .info(move |info_ref| {
+            println!("Device ({}) info changed", proxy_id);
+            let _ = sender_clone.send(PwBackendEvent::Object(PwObjectEvent::DeviceInfo {
+                proxy_id,
+                info: device_from_props(info_ref),
+                params_changed: (info_ref.change_mask().bits() & DeviceChangeMask::PARAMS.bits())
+                    != 0,
+            }));
         })
         .param(move |_seq, type_id, _, _, param| {
             if ParamType::Route == type_id
@@ -65,6 +66,7 @@ pub fn device_from_props(info_props: &DeviceInfoRef) -> Option<DeviceEntryInfo> 
         api_bluez_icon: None,
     };
     for (k, v) in dict.iter() {
+        println!("{k}: {v}");
         match k {
             "device.description" => info.description = Some(v.into()),
             "media.class" => info.media_class = Some(v.into()),
@@ -74,6 +76,7 @@ pub fn device_from_props(info_props: &DeviceInfoRef) -> Option<DeviceEntryInfo> 
             _ => {}
         }
     }
+    println!();
     Some(info)
 }
 

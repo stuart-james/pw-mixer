@@ -2,6 +2,7 @@ use std::{collections::{HashMap, hash_map::Entry}, ops::Deref};
 use libspa::{
   param::ParamType, pod::{self, serialize::PodSerializer}, sys
 };
+
 use super::{
   VolumeProps,
   object_manager::{ObjectManager, NodeEntry},
@@ -186,6 +187,25 @@ impl Mixer {
         }
         Ok(())
     }
+    pub fn reconcile_device_node_state(&mut self, device_id: &u32, route_device: &i32, objects: &ObjectManager) -> impl Iterator<Item = &MixerState> {
+      let route_entry = objects.get_device(device_id)
+        .expect("Device to be registered in OM")
+        .routes
+        .get(route_device)
+        .expect("Route to exist");
+         
+      self.cache.values_mut().filter_map(move |state| {
+        if let VolumeTarget::Route { device_id: item_device_id, route_device: item_route_device } = state.volume_target && 
+          device_id == &item_device_id && route_device == &item_route_device
+          && route_entry.volume.as_ref().is_some_and(|vol| vol != &state.volume) 
+        {
+          state.volume = route_entry.volume.as_ref().cloned().unwrap_or_default();
+          Some(&*state)
+        }else {
+          None
+        }
+       })
+    }
     pub fn on_node_info_changed(
         &mut self,
         node_id: u32,
@@ -213,6 +233,21 @@ impl Mixer {
           }
         }
     }
+    pub fn get_node_volume(target: &VolumeTarget, node: &NodeEntry,objects: &ObjectManager) -> VolumeProps{
+      match target {
+        VolumeTarget::Node{node_id: _} =>{
+          node.volume.as_ref().cloned().unwrap_or_default()
+        }
+        VolumeTarget::Route { device_id, route_device } => {
+          if let Some(route) = objects.get_device(device_id)
+            .and_then(|dev| dev.routes.get(route_device)){
+            route.volume.as_ref().cloned().unwrap_or_default()
+          } else {
+            VolumeProps::new()
+          }
+        }
+      }
+    }
     pub fn on_node_param_changed(&mut self, node_id: u32, objects: &ObjectManager) -> Result<Option<&MixerState>, AppError> {
       let node = objects.get_node(&node_id)
         .ok_or(AppError::new(ErrorKind::MixerNodeNotFound, format!("Could not update mixer state. Node ({node_id}) not registered in ObjectManager"), None ))?
@@ -235,9 +270,10 @@ impl Mixer {
           }
         }
         Entry::Vacant(entry) => {
-        let volume_target = Self::resolve_node_target(node);
+          let volume_target = Self::resolve_node_target(node);
+          let volume = Self::get_node_volume(&volume_target, node, objects) ;
           let state = entry.insert(
-              MixerState { id: node.proxy_id, volume_target, volume: new_volume.clone()}
+              MixerState { id: node.proxy_id, volume_target, volume}
             );
           Ok(Some(state))
         }

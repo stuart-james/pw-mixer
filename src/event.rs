@@ -1,14 +1,13 @@
 use std::sync::Arc;
 
-
 use crate::{
+    VolumeProps,
     device::{DeviceEntryInfo, DeviceRouteProps},
     error::AppError,
     metadata::MetadataChange,
     mixer::MixerState,
     node::NodeInfo,
     object_manager::NodeEntry,
-    VolumeProps,
 };
 
 #[derive(Debug, Clone)]
@@ -27,7 +26,8 @@ pub enum PwObjectEvent {
     },
     DeviceInfo {
         proxy_id: u32,
-        info: DeviceEntryInfo,
+        info: Option<DeviceEntryInfo>,
+        params_changed: bool,
     },
     Metadata {
         proxy_id: u32,
@@ -86,6 +86,7 @@ pub enum MixerEvent {
 
 pub enum ObjectChange {
     NodeParam(u32),
+    DeviceRoute(u32, i32),
     NodeInfo(u32),
     Metadata(u32),
     Removed(u32),

@@ -1,5 +1,5 @@
-use pw_mixer::{MixerEvent, PwBackendEvent, MixerCommand, VolumeProps, start_mixer_backend};
 use pipewire::{self as pw};
+use pw_mixer::{MixerMsgFrom, MixerMsgTo, PwBackendEvent, VolumeProps, mixer_cmd, start_mixer_backend};
 use std::io::{self, Write, stdout};
 use std::sync::mpsc::{self, channel};
 use std::thread;
@@ -15,7 +15,7 @@ fn main() {
     run_pw_shell(rx, pw_tx);
 }
 
-pub fn run_pw_shell(rx: mpsc::Receiver<MixerEvent>, pw_tx: pw::channel::Sender<PwBackendEvent>) {
+pub fn run_pw_shell(rx: mpsc::Receiver<MixerMsgFrom>, pw_tx: pw::channel::Sender<PwBackendEvent>) {
     let mut seq = 1000;
     loop {
         print!("> ");
@@ -25,7 +25,7 @@ pub fn run_pw_shell(rx: mpsc::Receiver<MixerEvent>, pw_tx: pw::channel::Sender<P
             .read_line(&mut input)
             .expect("Failed to read line");
 
-        let cmd = match shell::parse_input(input, seq) {
+        let cmd = match parse_input(input, seq) {
             Ok((cmd, next_seq)) => {
                 seq = next_seq;
                 cmd
@@ -36,18 +36,18 @@ pub fn run_pw_shell(rx: mpsc::Receiver<MixerEvent>, pw_tx: pw::channel::Sender<P
             }
         };
         match cmd {
-            shell::ShellCommand::Help => {
-                println!("{}", shell::help_text());
+            ShellCommand::Help => {
+                println!("{}", help_text());
             }
-            shell::ShellCommand::SupportedSoon(text) => {
+            ShellCommand::SupportedSoon(text) => {
                 println!("{}", text);
             }
-            shell::ShellCommand::PwCommand(cmd) => {
-                _ = pw_tx.send(PwBackendEvent::Command(cmd.clone()));
+            ShellCommand::PwCommand(cmd) => {
+                _ = pw_tx.send(mixer_cmd(cmd.clone()));
                 match &cmd {
-                    MixerCommand::ListNodes(seq) => {
+                    MixerMsgTo::ListNodes(seq) => {
                         while let Ok(resp) = rx.recv_timeout(Duration::from_millis(200)) {
-                            if let MixerEvent::ListNodesResp(recv_seq, nodes) = resp
+                            if let MixerMsgFrom::ListNodesResp(recv_seq, nodes) = resp
                                 && &recv_seq == seq
                             {
                                 let nodes_iter = nodes.0.iter();
@@ -64,9 +64,9 @@ pub fn run_pw_shell(rx: mpsc::Receiver<MixerEvent>, pw_tx: pw::channel::Sender<P
                             }
                         }
                     }
-                    MixerCommand::GetVolume(id) => {
+                    MixerMsgTo::GetVolume(id) => {
                         while let Ok(resp) = rx.recv_timeout(Duration::from_millis(200)) {
-                            if let MixerEvent::GetVolumeResp(msg) = resp
+                            if let MixerMsgFrom::GetVolumeResp(msg) = resp
                                 && id == &msg.0
                             {
                                 if let Some(vol) = msg.1 {
@@ -78,9 +78,9 @@ pub fn run_pw_shell(rx: mpsc::Receiver<MixerEvent>, pw_tx: pw::channel::Sender<P
                             }
                         }
                     }
-                    MixerCommand::ListDevices(seq) => {
+                    MixerMsgTo::ListDevices(seq) => {
                         while let Ok(resp) = rx.recv_timeout(Duration::from_millis(200)) {
-                            if let MixerEvent::ListDevicesResp(recv_seq, devices) = resp
+                            if let MixerMsgFrom::ListDevicesResp(recv_seq, devices) = resp
                                 && &recv_seq == seq
                             {
                                 for device in devices.0.iter() {
@@ -97,9 +97,9 @@ pub fn run_pw_shell(rx: mpsc::Receiver<MixerEvent>, pw_tx: pw::channel::Sender<P
                             }
                         }
                     }
-                    MixerCommand::GetDeviceRoutes(id) => {
+                    MixerMsgTo::GetDeviceRoutes(id) => {
                         while let Ok(resp) = rx.recv_timeout(Duration::from_millis(200)) {
-                            if let MixerEvent::GetDeviceRoutesResp(routes_resp) = resp
+                            if let MixerMsgFrom::GetDeviceRoutesResp(routes_resp) = resp
                                 && &routes_resp.0 == id
                                 && let Some(routes) = routes_resp.1
                             {
@@ -118,9 +118,9 @@ pub fn run_pw_shell(rx: mpsc::Receiver<MixerEvent>, pw_tx: pw::channel::Sender<P
                             }
                         }
                     }
-                    MixerCommand::Graph(seq) => {
+                    MixerMsgTo::Graph(seq) => {
                         while let Ok(resp) = rx.recv_timeout(Duration::from_millis(200)) {
-                            if let MixerEvent::GraphResp(recv_seq, graph) = resp
+                            if let MixerMsgFrom::GraphResp(recv_seq, graph) = resp
                                 && &recv_seq == seq
                             {
                                 for (dev, nodes) in graph.0 {
@@ -142,9 +142,9 @@ pub fn run_pw_shell(rx: mpsc::Receiver<MixerEvent>, pw_tx: pw::channel::Sender<P
                             }
                         }
                     }
-                    MixerCommand::SetVolume(id, _) => {
+                    MixerMsgTo::SetVolume(id, _) => {
                         while let Ok(resp) = rx.recv_timeout(Duration::from_millis(200)) {
-                            if let MixerEvent::SetVolumeResp(set_vol_resp) = resp
+                            if let MixerMsgFrom::SetVolumeResp(set_vol_resp) = resp
                                 && &set_vol_resp.0 == id
                             {
                                 if let Err(err) = set_vol_resp.1 {
@@ -162,10 +162,8 @@ pub fn run_pw_shell(rx: mpsc::Receiver<MixerEvent>, pw_tx: pw::channel::Sender<P
     }
 }
 
-
-
 pub enum ShellCommand {
-    PwCommand(MixerCommand),
+    PwCommand(MixerMsgTo),
     Help,
     SupportedSoon(String),
 }
@@ -195,8 +193,7 @@ pub fn help_text<'a>() -> &'a str {
 pub fn parse_input(inp: String, seq: u32) -> Result<(ShellCommand, u32), String> {
     let mut parts = inp.split_whitespace().peekable();
     let cmd = parts.next().ok_or("Command is required")?;
-
-    use MixerCommand as PWC;
+    use MixerMsgTo  as PWC;
     use ShellCommand as SC;
 
     match cmd {

@@ -7,7 +7,7 @@ use super::{
     mixer::Mixer,
     node::add_node_listener,
     object_manager::{
-        DeviceEntry, MetadataEntry, NodeEntry, ObjectManager, TrackedProxy, TrackedProxyEntry,
+        DeviceEntry, MetadataEntry, NodeEntry, ObjectManager, TrackedEntryKind, TrackedObjectEntry,
     },
 };
 
@@ -67,36 +67,36 @@ impl Backend {
             ObjectType::Metadata => {
                 let metadata: Metadata = self.registry.bind(global)?;
                 let listener = add_metadata_listener(id, &metadata, self.pw_tx.clone());
-                Some(TrackedProxyEntry {
+                Some(TrackedObjectEntry {
                     listeners: vec![
                         listener,
                         self.attach_removed_callback(metadata.upcast_ref(), id),
                     ],
-                    proxy: TrackedProxy::Metadata(metadata, MetadataEntry::new()),
+                    object: TrackedEntryKind::Metadata(metadata, MetadataEntry::new()),
                 })
             }
             ObjectType::Device => {
                 let device: Device = self.registry.bind(global)?;
                 let listener = add_device_listener(id, &device, self.pw_tx.clone());
                 device.subscribe_params(&[ParamType::Route]);
-                Some(TrackedProxyEntry {
+                Some(TrackedObjectEntry {
                     listeners: vec![
                         listener,
                         self.attach_removed_callback(device.upcast_ref(), id),
                     ],
-                    proxy: TrackedProxy::Device(device, DeviceEntry::new(id)),
+                    object: TrackedEntryKind::Device(device, DeviceEntry::new(id)),
                 })
             }
             ObjectType::Node => {
                 let node: Node = self.registry.bind(global)?;
                 let listener = add_node_listener(id, &node, self.pw_tx.clone());
                 node.subscribe_params(&[ParamType::Props]);
-                Some(TrackedProxyEntry {
+                Some(TrackedObjectEntry {
                     listeners: vec![
                         listener,
                         self.attach_removed_callback(node.upcast_ref(), id),
                     ],
-                    proxy: TrackedProxy::Node(node, NodeEntry::new(id)),
+                    object: TrackedEntryKind::Node(node, NodeEntry::new(id)),
                 })
             }
             _ => None,
@@ -108,10 +108,20 @@ impl Backend {
         Ok(())
     }
     pub fn handle_event(&mut self, event: evt::PwBackendEvent) {
-        use evt::MixerEvent as ME;
         use evt::MixerCommand as PWC;
+        use evt::MixerEvent as ME;
         match event {
             evt::PwBackendEvent::Object(obj_evt) => match self.objects.handle_event(obj_evt) {
+                Some(evt::ObjectChange::DeviceRoute(dev_id, route_dev)) => {
+                    let changed =
+                        self.mixer
+                            .reconcile_device_node_state(&dev_id, &route_dev, &self.objects);
+                    for item in changed {
+                        self.tx
+                            .send(ME::VolumeChanged(VolumeChanged(item.id, item.clone())))
+                            .unwrap()
+                    }
+                }
                 Some(evt::ObjectChange::Removed(id)) => {
                     let _ = self.tx.send(ME::Removed(id));
                 }

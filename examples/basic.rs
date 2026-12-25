@@ -1,9 +1,7 @@
-use pw_mixer::MixerMsgFrom::VolumeChanged;
-use pw_mixer::{MixerMsgFrom, MixerMsgTo, VolumeProps, start_mixer_backend};
-use std::io::{self, Write, stdout};
-use std::sync::mpsc::{self, channel};
+use pipewire as pw;
+use pw_mixer::{MixerMsgFrom, PwBackendEvent, start_mixer_backend};
+use std::sync::mpsc::channel;
 use std::thread;
-use std::time::Duration;
 
 fn main() {
     let (pw_tx, pw_rx) = pw::channel::channel::<PwBackendEvent>();
@@ -14,9 +12,8 @@ fn main() {
     });
 
     while let Ok(msg) = rx.recv() {
-      match msg {
-        MixerMsgFrom::VolumeChanged(vol) => {
+        if let MixerMsgFrom::VolumeChanged(vol) = msg {
+            println!("Volume changed ({})\n{}", vol.0, vol.1);
         }
-      };
     }
 }
