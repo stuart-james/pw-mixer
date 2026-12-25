@@ -30,7 +30,6 @@ pub fn add_device_listener(
     let listener = device
         .add_listener_local()
         .info(move |info_ref| {
-            println!("Device ({}) info changed", proxy_id);
             let _ = sender_clone.send(PwBackendEvent::Object(PwObjectEvent::DeviceInfo {
                 proxy_id,
                 info: device_from_props(info_ref),
