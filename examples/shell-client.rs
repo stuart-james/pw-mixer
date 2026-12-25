@@ -66,7 +66,7 @@ pub fn run_pw_shell(rx: mpsc::Receiver<MixerMsgFrom>, pw_tx: pw::channel::Sender
                     }
                     MixerMsgTo::GetVolume(id) => {
                         while let Ok(resp) = rx.recv_timeout(Duration::from_millis(200)) {
-                            if let MixerMsgFrom::GetVolumeResp(msg) = resp
+                            if let MixerMsgFrom::GetVolumePropsResp(msg) = resp
                                 && id == &msg.0
                             {
                                 if let Some(vol) = msg.1 {
@@ -142,9 +142,9 @@ pub fn run_pw_shell(rx: mpsc::Receiver<MixerMsgFrom>, pw_tx: pw::channel::Sender
                             }
                         }
                     }
-                    MixerMsgTo::SetVolume(id, _) => {
+                    MixerMsgTo::SetVolumeProps(id, _) => {
                         while let Ok(resp) = rx.recv_timeout(Duration::from_millis(200)) {
-                            if let MixerMsgFrom::SetVolumeResp(set_vol_resp) = resp
+                            if let MixerMsgFrom::SetVolumePropsResp(set_vol_resp) = resp
                                 && &set_vol_resp.0 == id
                             {
                                 if let Err(err) = set_vol_resp.1 {
@@ -221,8 +221,6 @@ pub fn parse_input(inp: String, seq: u32) -> Result<(ShellCommand, u32), String>
 
             let mut props = VolumeProps {
                 mute: None,
-                monitor_mute: None,
-                monitor_volumes: None,
                 channel_map: None,
                 channel_volumes: None,
                 volume: None,
@@ -240,7 +238,7 @@ pub fn parse_input(inp: String, seq: u32) -> Result<(ShellCommand, u32), String>
                     }
                 }
             }
-            Ok((SC::PwCommand(PWC::SetVolume(id, props)), seq))
+            Ok((SC::PwCommand(PWC::SetVolumeProps(id, props)), seq))
         }
         "get-volume" => {
             let id = parts

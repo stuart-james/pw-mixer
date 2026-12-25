@@ -160,13 +160,18 @@ impl Backend {
                     PWC::ListNodes(seq) => {
                         ME::ListNodesResp(seq, evt::ListNodesResp(self.objects.list_nodes()))
                     }
-                    PWC::SetVolume(id, vol) => ME::SetVolumeResp(evt::SetVolumeResp(
+                    PWC::SetVolumeProps(id, vol) => {
+                        ME::SetVolumePropsResp(evt::SetVolumePropsResp(
+                            id,
+                            self.mixer.set_volume_props(id, vol, &self.objects),
+                        ))
+                    }
+                    PWC::SetVolume { id, volume, mute } => ME::SetVolumeResp(evt::SetVolumeResp(
                         id,
-                        self.mixer.set_volume(id, vol, &self.objects),
+                        self.mixer.set_volume(id, volume, mute, &self.objects),
                     )),
                     PWC::GetVolume(id) => {
-                        let resp = self.mixer.get_volume(id, &self.objects);
-                        ME::GetVolumeResp(evt::GetVolumeResp(id, resp))
+                        ME::GetVolumeResp(evt::GetVolumeResp(id, self.mixer.get_volume(id)))
                     }
                     PWC::GetNode(id) => ME::GetNodeResp(evt::GetNodeResp(
                         id,

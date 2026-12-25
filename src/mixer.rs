@@ -2,6 +2,7 @@ use std::{collections::{HashMap, hash_map::Entry}, ops::Deref};
 use libspa::{
   param::ParamType, pod::{self, serialize::PodSerializer}, sys
 };
+use pipewire::node::Node;
 
 use super::{
   VolumeProps,
@@ -90,34 +91,18 @@ impl Mixer {
       }
       changed 
     }
-    pub fn set_volume(
-        &self,
-        id: u32,
-        vol: VolumeProps,
-        objects: &ObjectManager,
-    ) -> Result<(), AppError> {
-        let entry = objects.get_node(&id).ok_or(AppError::new(
-            ErrorKind::MixerNodeNotFound,
-            format!("Node ({id}) not found while setting volume"),
-            None,
-        ))?;
-        let target = match self.cache.get(&id){
-          Some(state) => &state.volume_target,
-          None => {
-              let node = objects.get_node(&id).ok_or(AppError::new(
-                    ErrorKind::MixerNodeNotFound,
-                    format!("Could not set node volume. Node ({id}) is not registered in ObjectManager)"),
-                    None
-                  ))?.1;
-              &Self::resolve_node_target(node)
-          }
-        };
-        match target {
+    pub fn set_volume_target_param(
+      target: &VolumeTarget,
+      volume: &VolumeProps,
+      node_entry: (&Node, &NodeEntry),
+      objects: &ObjectManager,  
+    ) -> Result<(), AppError>{
+        match target{
             VolumeTarget::Node { node_id: _ } => {
                 let object = libspa::pod::Object {
                     type_: sys::SPA_TYPE_OBJECT_Props,
                     id: ParamType::Props.as_raw(),
-                    properties: vol.to_pod_props(),
+                    properties: volume.to_pod_props(),
                 };
 
                 let bytes = PodSerializer::serialize(
@@ -137,55 +122,118 @@ impl Mixer {
                     message: "empty pod".to_string(),
                     source: None,
                 })?;
-                entry.0.set_param(ParamType::Props, 0, pod);
+                node_entry.0.set_param(ParamType::Props, 0, pod);
+                Ok(())
             }
             VolumeTarget::Route {
                 device_id,
                 route_device,
             } => {
-                if let Some((device, entry)) = objects.get_device_with_global_id(device_id)
-                    && let Some(route) = entry
+                let (device, entry) = objects.get_device_with_global_id(&device_id).ok_or(AppError{
+                  kind: ErrorKind::MixerDeviceNotFound,
+                  message: format!("Device for Node ({}) is not regesterd in OM", node_entry.1.proxy_id),
+                  source: None,
+                })?;
+                let route = entry
                         .routes
-                        .get(route_device)
-                {
-                    let merged_volume = route.volume.as_ref().map(|curr_vol| {
-                      curr_vol.to_merged(&vol) 
-                    }).unwrap_or(vol);
-
-                    let _ = route.index.ok_or(
+                        .get(&route_device)
+                        .ok_or(AppError{
+                  kind: ErrorKind::MixerDeviceNotFound,
+                  message: format!("Device Route wtih ID {} for Node ({}) is not regesterd in OM", route_device, node_entry.1.proxy_id),
+                  source: None,
+                })?;
+                let merged_volume = route.volume.as_ref().map(|curr_vol| {
+                      curr_vol.to_merged(volume) 
+                    }).unwrap_or(volume.clone());
+                                    
+                let _ = route.index.ok_or(
                       AppError::new(
                         ErrorKind::SetVolume, 
-                        format!("Cannot set volume for Node ({id}) Device ({device_id}) route. Expected route index property on param Route"), None)
+                        format!("Cannot set volume for Node ({}) Device ({}) route. Expected route index property on param Route", node_entry.1.proxy_id, device_id), None)
                       )?;
 
-                    let mut route_to_send = route.clone();
-                    route_to_send.volume.replace(merged_volume);
+                let mut route_to_send = route.clone();
+                route_to_send.volume.replace(merged_volume);
 
-                    let route_pod = route_to_send.into_pod();
-                    let bytes = PodSerializer::serialize(
-                        std::io::Cursor::new(Vec::new()),
-                        &pod::Value::Object(route_pod),
+                let route_pod = route_to_send.into_pod();
+                let bytes = PodSerializer::serialize(
+                    std::io::Cursor::new(Vec::new()),
+                    &pod::Value::Object(route_pod),
+                )
+                .map(|(bytes, _)| bytes.into_inner())
+                .map_err(|e| {
+                    AppError::new(
+                        ErrorKind::PodSerialization,
+                        format!("unable to serialize object {}", e),
+                        None,
                     )
-                    .map(|(bytes, _)| bytes.into_inner())
-                    .map_err(|e| {
-                        AppError::new(
-                            ErrorKind::PodSerialization,
-                            format!("unable to serialize object {}", e),
-                            None,
-                        )
-                    })?;
+                })?;
 
-                    let param = pod::Pod::from_bytes(&bytes).ok_or(AppError {
-                        kind: ErrorKind::PodSerialization,
-                        message: "empty pod".to_string(),
-                        source: None,
-                    })?;
-                    println!("Setting node param");
-                    device.set_param(libspa::param::ParamType::Route, 0, param);
-                }
+                let param = pod::Pod::from_bytes(&bytes).ok_or(AppError {
+                    kind: ErrorKind::PodSerialization,
+                    message: "empty pod".to_string(),
+                    source: None,
+                })?;
+                println!("Setting node param");
+                device.set_param(libspa::param::ParamType::Route, 0, param);
+                Ok(())
             }
         }
-        Ok(())
+    }
+    pub fn set_volume_props(
+        &self,
+        id: u32,
+        vol: VolumeProps,
+        objects: &ObjectManager,
+    ) -> Result<(), AppError> {
+        let entry = objects.get_node(&id).ok_or(AppError::new(
+            ErrorKind::MixerNodeNotFound,
+            format!("Node ({id}) not found while setting volume"),
+            None,
+        ))?;
+        let state = self.cache.get(&id).ok_or(AppError{
+          kind: ErrorKind::MixerNodeNotFound,
+          message: format!("Mixer node not found with ID {id}"),
+          source: None
+        })?;
+        Self::set_volume_target_param(&state.volume_target, &vol, entry, objects)
+    }
+
+    pub fn set_volume(
+        &self,
+        id: u32,
+        vol: Option<f32>,
+        mute: Option<bool>,
+        objects: &ObjectManager,
+    ) -> Result<(), AppError>{
+        let entry = objects.get_node(&id).ok_or(AppError::new(
+            ErrorKind::MixerNodeNotFound,
+            format!("Node ({id}) not found while setting volume"),
+            None,
+        ))?;
+
+        let state = self.cache.get(&id).ok_or(AppError{
+          kind: ErrorKind::MixerNodeNotFound,
+          message: format!("Mixer node not found with ID {id}"),
+          source: None
+        })?;
+
+        let mut volume_props = VolumeProps::new(); 
+        if mute.is_some() 
+          && state.volume.mute.is_some(){
+            volume_props.mute = mute 
+        }
+        if let Some(next_vol) = vol { 
+          if state.volume.volume.is_some(){
+           volume_props.volume = vol;
+          } 
+          if let Some(curr_channel_vols) = &state.volume.channel_volumes {
+            volume_props.channel_volumes.replace(
+              curr_channel_vols.iter().map(|_| next_vol).collect()
+              );
+          }
+        }
+        Self::set_volume_target_param(&state.volume_target, &volume_props, entry, objects)
     }
     pub fn reconcile_device_node_state(&mut self, device_id: &u32, route_device: &i32, objects: &ObjectManager) -> impl Iterator<Item = &MixerState> {
       let route_entry = objects.get_device(device_id)
@@ -279,8 +327,18 @@ impl Mixer {
         }
       }
     }
-    pub fn get_volume(&self, node_id: u32, objects: &ObjectManager) -> Option<VolumeProps> { 
-      objects.get_node(&node_id).and_then(|(_, entry)| entry.volume.as_ref()).cloned()
+    pub fn get_volume_props(&self, node_id: u32) -> Option<VolumeProps> { 
+      Some(self.cache.get(&node_id)?.volume.clone())
+    }
+    pub fn get_volume(&self, node_id: u32) -> Option<(f32, bool)> {
+      let state = self.cache.get(&node_id)?;
+      let vol = state.volume
+        .channel_volumes
+        .as_ref()
+        .and_then(|vols| vols.first())
+        .cloned()
+        .or(state.volume.volume)?;
+
+      Some((vol.cbrt(), state.volume.mute.unwrap_or(false)))
     }
 }
-

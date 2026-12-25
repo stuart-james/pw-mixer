@@ -9,8 +9,6 @@ use std::sync::Arc;
 
 pub struct VolumeProps {
     pub mute: Option<bool>,
-    pub monitor_mute: Option<bool>,
-    pub monitor_volumes: Option<Arc<[f32]>>,
     pub channel_map: Option<Arc<[u32]>>,
     pub channel_volumes: Option<Arc<[f32]>>,
     pub volume: Option<f32>,
@@ -24,8 +22,6 @@ impl VolumeProps {
     pub fn new() -> Self {
         Self {
             mute: None,
-            monitor_mute: None,
-            monitor_volumes: None,
             channel_map: None,
             channel_volumes: None,
             volume: None,
@@ -34,8 +30,6 @@ impl VolumeProps {
     pub fn from_pod_object(obj: &Object) -> Self {
         let mut out = VolumeProps {
             mute: None,
-            monitor_mute: None,
-            monitor_volumes: None,
             channel_map: None,
             channel_volumes: None,
             volume: None,
@@ -49,14 +43,6 @@ impl VolumeProps {
             } else if prop.key == libspa::sys::SPA_PROP_volume {
                 if let Value::Float(vol) = prop.value {
                     out.volume = Some(vol);
-                }
-            } else if prop.key == libspa::sys::SPA_PROP_monitorVolumes {
-                if let Value::ValueArray(ValueArray::Float(vols)) = &prop.value {
-                    out.monitor_volumes = Some(Arc::from(vols.as_slice()));
-                }
-            } else if prop.key == libspa::sys::SPA_PROP_monitorMute {
-                if let Value::Bool(chan_mute) = prop.value {
-                    out.monitor_mute = Some(chan_mute);
                 }
             } else if prop.key == libspa::sys::SPA_PROP_channelMap {
                 if let Value::ValueArray(ValueArray::Id(ids)) = &prop.value {
@@ -78,8 +64,6 @@ impl VolumeProps {
         volume_to_pod_props(Self {
             mute: self.mute,
             volume: self.volume,
-            monitor_volumes: self.monitor_volumes.clone(),
-            monitor_mute: self.monitor_mute,
             channel_volumes: self.channel_volumes.clone(),
             channel_map: self.channel_map.clone(),
         })
@@ -89,8 +73,6 @@ impl VolumeProps {
             self.volume.is_some(),
             self.channel_map.is_some(),
             self.channel_volumes.is_some(),
-            self.monitor_mute.is_some(),
-            self.monitor_volumes.is_some(),
             self.mute.is_some(),
         ] {
             if v {
@@ -109,12 +91,6 @@ impl VolumeProps {
         }
         if other.mute.is_some() && self.mute != other.mute {
             out.mute = other.mute;
-        }
-        if other.monitor_mute.is_some() {
-            out.monitor_mute = other.monitor_mute;
-        }
-        if self.monitor_volumes.is_some() {
-            out.monitor_volumes = other.monitor_volumes.clone();
         }
         out
     }
@@ -142,16 +118,6 @@ impl Display for VolumeProps {
             write_comma_sep(f, chans)?;
             write!(f, ")")?;
         }
-        if let Some(mute) = &self.monitor_mute {
-            write!(f, "\n  Monitor mute: {mute}")?;
-        }
-        if let Some(vols) = &self.monitor_volumes
-            && !vols.is_empty()
-        {
-            write!(f, "\n  Monitor volumes: (")?;
-            write_comma_sep(f, vols)?;
-            write!(f, ")")?;
-        };
         Ok(())
     }
 }
@@ -182,13 +148,6 @@ pub fn volume_to_pod_props(props: VolumeProps) -> Vec<Property> {
     }
     if let Some(muted) = props.mute {
         properties.push(property!(SpaProp::MUTE, Bool, muted));
-    }
-    if let Some(mon_vols) = props.monitor_volumes {
-        properties.push(property!(
-            SpaProp::MONITOR_VOLUMES,
-            ValueArray,
-            ValueArray::Float(mon_vols.to_vec())
-        ));
     }
     if let Some(channel_map) = props.channel_map {
         properties.push(property!(

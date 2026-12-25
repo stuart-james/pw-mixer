@@ -45,7 +45,8 @@ pub enum MixerCommand {
     GetNode(u32),
     GetDevice(u32),
     GetVolume(u32),
-    SetVolume(u32, VolumeProps),
+    SetVolumeProps(u32, VolumeProps),
+    SetVolume { id: u32, volume: Option<f32>, mute: Option<bool> },
     Graph(u32),
 }
 
@@ -60,8 +61,10 @@ pub struct ListNodesResp(pub Arc<[NodeEntry]>);
 pub struct ListDevicesResp(pub Arc<[DeviceEntryInfo]>);
 pub struct GetNodeResp(pub u32, pub Option<NodeEntry>);
 pub struct GetDeviceResp(pub u32, pub Option<DeviceEntryInfo>);
-pub struct GetVolumeResp(pub u32, pub Option<VolumeProps>);
+pub struct GetVolumePropsResp(pub u32, pub Option<VolumeProps>);
+pub struct SetVolumePropsResp(pub u32, pub Result<(), AppError>);
 pub struct SetVolumeResp(pub u32, pub Result<(), AppError>);
+pub struct GetVolumeResp(pub u32, pub Option<(f32, bool)>);
 pub struct GraphResp(pub Vec<(DeviceEntryInfo, Vec<NodeEntry>)>);
 pub struct GetDeviceRoutesResp(pub u32, pub Option<Vec<DeviceRouteProps>>);
 pub struct ErrorResp(pub u32, pub AppError);
@@ -77,8 +80,10 @@ pub enum MixerEvent {
     ListDevicesResp(u32, ListDevicesResp),
     GetDeviceResp(GetDeviceResp),
     GetDeviceRoutesResp(GetDeviceRoutesResp),
-    GetVolumeResp(GetVolumeResp),
+    GetVolumePropsResp(GetVolumePropsResp),
+    SetVolumePropsResp(SetVolumePropsResp),
     SetVolumeResp(SetVolumeResp),
+    GetVolumeResp(GetVolumeResp),
     GraphResp(u32, GraphResp),
     DefaultSinkChanged(DefaultSinkChanged),
     DefaultSourceChanged(DefaultSourceChanged),

@@ -9,6 +9,7 @@ pub enum ErrorKind {
     PodSerialization,
     SetVolume,
     MixerNodeNotFound,
+    MixerDeviceNotFound,
     MixerNodeInvalid,
 }
 
