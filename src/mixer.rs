@@ -198,7 +198,6 @@ impl Mixer {
                     message: "empty pod".to_string(),
                     source: None,
                 })?;
-                println!("Setting node param");
                 device.set_param(libspa::param::ParamType::Route, 0, param);
                 Ok(())
             }

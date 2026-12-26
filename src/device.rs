@@ -30,12 +30,19 @@ pub fn add_device_listener(
     let listener = device
         .add_listener_local()
         .info(move |info_ref| {
-            let _ = sender_clone.send(PwBackendEvent::Object(PwObjectEvent::DeviceInfo {
-                proxy_id,
-                info: device_from_props(info_ref),
-                params_changed: (info_ref.change_mask().bits() & DeviceChangeMask::PARAMS.bits())
-                    != 0,
-            }));
+            let has_route_param = info_ref
+                .params()
+                .iter()
+                .any(|p| matches!(p.id(), ParamType::Route));
+            if has_route_param {
+                let _ = sender_clone.send(PwBackendEvent::Object(PwObjectEvent::DeviceInfo {
+                    proxy_id,
+                    info: device_from_props(info_ref),
+                    params_changed: (info_ref.change_mask().bits()
+                        & DeviceChangeMask::PARAMS.bits())
+                        != 0,
+                }));
+            }
         })
         .param(move |_seq, type_id, _, _, param| {
             if ParamType::Route == type_id

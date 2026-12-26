@@ -47,18 +47,16 @@ pub fn add_metadata_listener(
                     proxy_id,
                     msg: MetadataChange::AllKeysCleared,
                 }),
-                (Some("default.configured.audio.source"), Some("Spa:String:JSON")) => {
-                    get_default_name(value).map(|name| PwObjectEvent::Metadata {
+                (Some("default.audio.source"), Some("Spa:String:JSON")) => get_default_name(value)
+                    .map(|name| PwObjectEvent::Metadata {
                         proxy_id,
                         msg: MetadataChange::DefaultSource(name),
-                    })
-                }
-                (Some("default.configured.audio.sink"), Some("Spa:String:JSON")) => {
-                    get_default_name(value).map(|name| PwObjectEvent::Metadata {
+                    }),
+                (Some("default.audio.sink"), Some("Spa:String:JSON")) => get_default_name(value)
+                    .map(|name| PwObjectEvent::Metadata {
                         proxy_id,
                         msg: MetadataChange::DefaultSink(name),
-                    })
-                }
+                    }),
                 (Some(_), _) => return 0,
             };
             if let Ok(msg) = msg {
@@ -68,6 +66,5 @@ pub fn add_metadata_listener(
             0
         })
         .register();
-
     Box::new(listener)
 }
