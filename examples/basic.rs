@@ -12,8 +12,6 @@ fn main() {
     });
 
     while let Ok(msg) = rx.recv() {
-        if let MixerMsgFrom::VolumeChanged(vol) = msg {
-            println!("Volume Changed\n{}", vol);
-        }
+      println!("Mixer event\n{:?}\n", msg);
     }
 }

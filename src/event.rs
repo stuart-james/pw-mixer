@@ -1,14 +1,11 @@
-use std::{
-    fmt::{Display},
-    sync::Arc,
-};
+use std::{fmt::Display, sync::Arc};
 
 use crate::{
     VolumeProps,
     device::{DeviceEntryInfo, DeviceRouteProps},
     error::AppError,
     metadata::MetadataChange,
-    mixer::{MixerState},
+    mixer::MixerState,
     node::NodeInfo,
     object_manager::NodeEntry,
 };
@@ -44,7 +41,7 @@ pub enum PwObjectEvent {
 pub enum MixerCommand {
     ListNodes(u32),
     ListDevices(u32),
-    EnumMixer(u32), 
+    EnumMixer(u32),
     GetDeviceRoutes(u32),
     GetNode(u32),
     GetDevice(u32),
@@ -65,23 +62,38 @@ pub enum PwBackendEvent {
     Command(MixerCommand),
 }
 
+#[derive(Debug)]
 pub struct VolumeChanged(pub MixerState);
-
+#[derive(Debug)]
 pub struct ListNodesResp(pub Arc<[NodeEntry]>);
+#[derive(Debug)]
 pub struct ListDevicesResp(pub Arc<[DeviceEntryInfo]>);
+#[derive(Debug)]
 pub struct GetNodeResp(pub u32, pub Option<NodeEntry>);
+#[derive(Debug)]
 pub struct GetDeviceResp(pub u32, pub Option<DeviceEntryInfo>);
+#[derive(Debug)]
 pub struct GetVolumePropsResp(pub u32, pub Option<MixerState>);
+#[derive(Debug)]
 pub struct SetVolumePropsResp(pub u32, pub Result<(), AppError>);
+#[derive(Debug)]
 pub struct SetVolumeResp(pub u32, pub Result<(), AppError>);
+#[derive(Debug)]
 pub struct GetVolumeResp(pub u32, pub Option<(f32, bool)>);
+#[derive(Debug)]
 pub struct GraphResp(pub Vec<(DeviceEntryInfo, Vec<NodeEntry>)>);
+#[derive(Debug)]
 pub struct GetDeviceRoutesResp(pub u32, pub Option<Vec<DeviceRouteProps>>);
+#[derive(Debug)]
 pub struct ErrorResp(pub u32, pub AppError);
+#[derive(Debug)]
 pub struct DefaultSinkChanged(pub Option<u32>);
+#[derive(Debug)]
 pub struct DefaultSourceChanged(pub Option<u32>);
+#[derive(Debug)]
 pub struct EnumMixerResp(pub Arc<[MixerState]>);
 
+#[derive(Debug)]
 pub enum MixerEvent {
     GetNodeResp(GetNodeResp),
     VolumeChanged(VolumeChanged),
@@ -96,18 +108,15 @@ pub enum MixerEvent {
     SetVolumeResp(SetVolumeResp),
     GetVolumeResp(GetVolumeResp),
     GraphResp(u32, GraphResp),
-    DefaultSinkChanged(DefaultSinkChanged),
-    DefaultSourceChanged(DefaultSourceChanged),
-    EnumMixerResp(u32,EnumMixerResp),
-    MixerNodeAdded{
-      state: MixerState, 
-      info: NodeInfo, 
-    },
+    DefaultSinkChanged,
+    DefaultSourceChanged,
+    EnumMixerResp(u32, EnumMixerResp),
+    MixerNodeAdded { state: MixerState, info: NodeInfo },
 }
 
 impl Display for VolumeChanged {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-      write!(f, "{}", self.0)
+        write!(f, "{}", self.0)
     }
 }
 

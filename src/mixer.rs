@@ -2,7 +2,9 @@ use std::{collections::{HashMap, hash_map::Entry}, ops::Deref, sync::Arc};
 use libspa::{
   param::ParamType, pod::{self, serialize::PodSerializer}, sys
 };
-use pipewire::node::Node;
+use pipewire::{metadata, node::Node};
+
+use crate::object_manager::MetadataEntry;
 
 use super::{
   VolumeProps,
@@ -18,21 +20,33 @@ pub enum VolumeTarget {
 }
 
 #[derive(Debug, Clone)]
-pub enum NodeKind {
+pub enum NodeProperties {
+  Source{is_default: bool},
+  Sink{is_default: bool},
   Stream,
-  Source,
-  Sink,
 }
 
-impl NodeKind {
+
+impl NodeProperties {
   pub fn from_str(media_class: &str) -> Option<Self>{
+    Self::from_str_with_default(media_class, false)
+  } 
+  pub fn from_str_with_default(media_class: &str, is_default: bool) -> Option<Self>{
     match media_class{
-      "Audio/Source" => Some(Self::Source),
+      "Audio/Source" => Some(Self::Source{is_default}),
+      "Audio/Sink" => Some(Self::Sink{is_default}),
       "Audio/Stream" => Some(Self::Stream),
-      "Audio/Sink" => Some(Self::Sink),
       _ => None
     }
-  } 
+
+  }
+  pub fn as_updated_default (&self, is_default: bool) -> Self{
+    match self {
+      Self::Source { is_default: _ } => Self::Source { is_default },
+      Self::Sink{ is_default: _ } => Self::Sink{ is_default },
+      Self::Stream => Self::Stream, 
+    } 
+  }
 }
 
 
@@ -42,7 +56,7 @@ pub struct MixerState {
     pub volume_target: VolumeTarget,
     pub props: VolumeProps,
     pub volume: Option<f32>, 
-    pub kind: NodeKind
+    pub node_props: NodeProperties
 }
 
 impl std::fmt::Display for MixerState {
@@ -58,24 +72,89 @@ impl std::fmt::Display for MixerState {
     }
 }
 
+
+#[derive(Debug, Default)]
+pub struct MixerMetadata {
+  default_source_name: Option<Arc<str>>,
+  default_sink_name: Option<Arc<str>>,
+  default_sink_id: Option<u32>,
+  default_source_id: Option<u32>,
+}
+
+#[derive(Default, Debug)]
+struct NodeDefaultChange {
+  source: (bool, Option<u32>),
+  sink: (bool, Option<u32>),
+} 
+
+impl MixerMetadata {
+  fn new() -> Self {
+    Self::default()
+  }
+  /// Returns true if node is default and metadata was updated  
+  fn update_if_default_sink(&mut self, node: &NodeEntry) -> bool {
+    if self.default_sink_id.is_some() {
+      false
+    }else if let Some(node_name) = node.info.as_ref().and_then(|info| info.name.as_ref())
+      && self.default_sink_name.as_ref().is_some_and(|name| name == node_name) {
+      self.default_sink_id.replace(node.proxy_id);
+      true
+    }else {
+      false
+    }
+  }
+  /// Returns true if node is default and metadata was updated or if is the default 
+  fn update_if_default_source(&mut self, node: &NodeEntry) -> bool {
+    if self.default_source_id.is_some(){
+      false 
+    }else if let Some(node_name) = node.info.as_ref().and_then(|info| info.name.as_ref())
+      && self.default_source_name.as_ref().is_some_and(|name| name == node_name) {
+      self.default_source_id.replace(node.proxy_id);
+      true
+    }else {
+      false
+    }
+  }
+  fn update_default(&mut self, metadata: &MetadataEntry) -> NodeDefaultChange {
+   let source = {
+     if metadata.default_source != self.default_source_name{
+        println!("changed source");
+        self.default_source_name = metadata.default_source.clone();
+        let prev_id = self.default_source_id;
+        self.default_source_id = None;
+        (true, prev_id)
+    } else { (false, None )}
+    };
+  
+    let sink = {
+      if metadata.default_sink != self.default_sink_name {
+        self.default_sink_name = metadata.default_sink.clone();
+        let prev_id = self.default_source_id;
+        self.default_sink_id = None;
+        (true, prev_id) 
+      }else { (false, None) }
+    };
+    NodeDefaultChange{source,sink}
+  }
+  fn is_default_source(&self, id: u32) -> bool {
+    self.default_source_id.is_some_and(|default_id| id == default_id)
+  }
+  fn is_default_sink(&self, id: u32) -> bool {
+    self.default_sink_id.is_some_and(|default_id| id == default_id)
+  }
+}
+
 pub struct Mixer {
     pub cache: HashMap<u32, MixerState>,
-    pub default_sink: Option<u32>,
-    pub default_source: Option<u32>,
-    pub default_sink_name: Option<Arc<str>>,
-    pub default_source_name: Option<Arc<str>>,
+    metadata: MixerMetadata,
 }
 
 impl Mixer {
     pub fn new() -> Self {
         Self {
             cache: HashMap::new(),
-            default_sink:None,
-            default_source:None,
-            default_sink_name: None,
-            default_source_name: None,
+            metadata: MixerMetadata::new(),
         }
-
     }
     pub fn resolve_node_target(node_entry: &NodeEntry) -> VolumeTarget {
         if let Some(info) = &node_entry.info
@@ -90,39 +169,44 @@ impl Mixer {
             VolumeTarget::Node { node_id: node_entry.proxy_id}
         }
     }
-    pub fn handle_metadata(&mut self, id: u32, objects: &ObjectManager) -> (Option<event::MixerEvent>, Option<event::MixerEvent>) {
+    pub fn handle_metadata(&mut self, id: u32, objects: &ObjectManager) -> (bool, bool){
       let metadata = objects.get_medatadata(&id).expect("Metadata to be registered");
-      let mut changed = (None, None);
-
-      self.default_source_name = metadata.default_source.clone();
-      self.default_sink_name = metadata.default_sink.clone();
-
-      if let Some(default_source) = &metadata.default_source {
-        let id = objects.list_nodes().find_map(|node|{
-          node.info.as_ref()
-          .and_then(|info| info.name.as_deref())
-          .is_some_and(|name| name == default_source.deref())
-          .then_some(node.proxy_id)
-        });
-
-        if self.default_source != id {
-          self.default_source = id;
-          changed.0.replace( event::MixerEvent::DefaultSourceChanged(event::DefaultSourceChanged(self.default_source)));
-        }      
-      }
-      if let Some(default_sink) = &metadata.default_sink {
-        let id = objects.list_nodes().find_map(|node| 
-          node.info.as_ref()
-          .and_then(|info| info.name.as_deref())
-          .is_some_and(|name| name == default_sink.deref())
-          .then_some(node.proxy_id)
-        );
-        if  self.default_sink != id {
-          self.default_sink = id;
-          changed.1.replace(event::MixerEvent::DefaultSinkChanged(event::DefaultSinkChanged(self.default_source)));
+      let mut required_changes = self.metadata.update_default(metadata);
+      let sink_changed = required_changes.sink.0;
+      let source_changed = required_changes.source.0;
+      if required_changes.source.0 || required_changes.sink.0  {
+        for state in self.cache.values_mut() {
+          if !required_changes.source.0 && required_changes.source.1.is_none() && 
+            !required_changes.sink.0 && required_changes.sink.1.is_none() {
+              break;
+          }
+          let Some((_, node_entry)) = objects.get_node(&state.id) else {
+            eprintln!("Mixer Sate entry ({}) does not exist in OM", state.id);
+            continue
+          };
+          if required_changes.source.0{
+            required_changes.source.0 = !self.metadata.update_if_default_sink(node_entry);
+            state.node_props = state.node_props.as_updated_default(false)
+          }
+          if required_changes.source.0 {
+            required_changes.source.0 = !self.metadata.update_if_default_source(node_entry);
+          }
+          if let Some(prev_source_id) = required_changes.source.1 &&
+          node_entry.proxy_id == prev_source_id {
+            state.node_props = state.node_props.as_updated_default(false);
+            required_changes.source.1 = None
+          }
+          if let Some(prev_sink_id) = required_changes.sink.1 &&
+          node_entry.proxy_id == prev_sink_id{
+            state.node_props = state.node_props.as_updated_default(false);
+            required_changes.sink.1 = None
+          }
         }
+      } else {
+        println!("No changes")
       }
-      changed 
+
+      (sink_changed, source_changed)
     }
     pub fn set_volume_target_param(
       target: &VolumeTarget,
@@ -297,18 +381,14 @@ impl Mixer {
           )?.1;
 
         let volume_target = Self::resolve_node_target( node);
+
+        let is_updated_default = self.metadata.update_if_default_sink(node) || self.metadata.update_if_default_sink(node);
+
         let out = match self.cache.entry(node.proxy_id) {
           Entry::Occupied(entry) =>{
             let state = entry.into_mut();
-            if self.default_source.is_none() 
-              && let Some(def_source_name) = self.default_sink_name.as_deref() 
-              &&  node.info.as_ref().and_then(|info| info.name.as_deref()).is_some_and(|name| name == def_source_name){
-                self.default_source = Some(node.proxy_id);
-            }
-            if self.default_sink.is_none() 
-              && let Some(def_sink_name) = self.default_sink_name.as_deref() 
-              &&  node.info.as_ref().and_then(|info| info.name.as_deref()).is_some_and(|name| name == def_sink_name){
-                self.default_sink= Some(node.proxy_id);
+            if is_updated_default{
+              state.node_props = state.node_props.as_updated_default(true);
             }
             if volume_target != state.volume_target {
               state.volume_target = volume_target;
@@ -319,13 +399,16 @@ impl Mixer {
             node.info
               .as_ref()
               .and_then(|info| info.media_class.as_deref())
-              .and_then(NodeKind::from_str)
+              .and_then(|mc| NodeProperties::from_str_with_default(
+                  mc, 
+                  self.metadata.is_default_sink(node.proxy_id) || self.metadata.is_default_source(node.proxy_id) )
+                )
               .map(|kind| MixerState { 
                 id: node_id, 
                 volume_target, 
                 props: node.volume.as_ref().cloned().unwrap_or_default(), 
                 volume: node.volume.as_ref().and_then(|vol| vol.linear_volume()),
-                kind
+                node_props: kind
               })
               .map(|state| (&*entry.insert(state), true))
           }
@@ -358,14 +441,7 @@ impl Mixer {
           source: None
         }
       )?;
-
-
-      if node.info.as_ref().is_some_and(|info| info.name.as_deref() == self.default_sink_name.as_deref()){
-        self.default_sink = Some(node.proxy_id)
-      }
-      if node.info.as_ref().is_some_and(|info| info.name.as_deref() == self.default_source_name.as_deref()){
-        self.default_source = Some(node.proxy_id)
-      }
+      
 
       match self.cache.entry(node.proxy_id) {
         Entry::Occupied(entry) => {
@@ -381,16 +457,22 @@ impl Mixer {
         Entry::Vacant(entry) => {
           let volume_target = Self::resolve_node_target(node);
           let props = Self::get_node_volume(&volume_target, node, objects) ;
+
+          let is_default = self.metadata.update_if_default_sink(node) 
+            || self.metadata.update_if_default_source(node) 
+            || self.metadata.is_default_sink(node.proxy_id) 
+            || self.metadata.is_default_sink(node.proxy_id);
+
           Ok(node.info
               .as_ref()
               .and_then(|info| info.media_class.as_deref())
-              .and_then(NodeKind::from_str)
+              .and_then(|mc| NodeProperties::from_str_with_default(mc, is_default))
               .map(|kind| MixerState { 
                 id: node_id, 
                 volume_target, 
                 props,
                 volume: node.volume.as_ref().and_then(|vol| vol.linear_volume()),
-                kind 
+                node_props: kind 
               })
               .map(|state| &*entry.insert(state))
           )

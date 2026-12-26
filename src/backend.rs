@@ -1,3 +1,6 @@
+use crate::MixerMsgFrom::DefaultSourceChanged;
+use crate::mixer_cmd;
+
 use super::event::{ErrorResp, VolumeChanged};
 
 use super::{
@@ -157,12 +160,13 @@ impl Backend {
                     }
                 }
                 Some(evt::ObjectChange::Metadata(id)) => {
-                    let changes = self.mixer.handle_metadata(id, &self.objects);
-                    if let Some(msg) = changes.0 {
-                        self.tx.send(msg).unwrap();
+                    let (sink, source) = self.mixer.handle_metadata(id, &self.objects);
+                    println!("Metadata Event");
+                    if sink {
+                        self.tx.send(ME::DefaultSinkChanged).unwrap()
                     }
-                    if let Some(msg) = changes.1 {
-                        self.tx.send(msg).unwrap();
+                    if source {
+                        self.tx.send(ME::DefaultSourceChanged).unwrap()
                     }
                 }
                 _ => {}
