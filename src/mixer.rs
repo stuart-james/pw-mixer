@@ -1,4 +1,4 @@
-use std::{collections::{HashMap, hash_map::Entry}, ops::Deref};
+use std::{collections::{HashMap, hash_map::Entry}, ops::Deref, sync::Arc};
 use libspa::{
   param::ParamType, pod::{self, serialize::PodSerializer}, sys
 };
@@ -62,6 +62,8 @@ pub struct Mixer {
     pub cache: HashMap<u32, MixerState>,
     pub default_sink: Option<u32>,
     pub default_source: Option<u32>,
+    pub default_sink_name: Option<Arc<str>>,
+    pub default_source_name: Option<Arc<str>>,
 }
 
 impl Mixer {
@@ -70,6 +72,8 @@ impl Mixer {
             cache: HashMap::new(),
             default_sink:None,
             default_source:None,
+            default_sink_name: None,
+            default_source_name: None,
         }
 
     }
@@ -89,13 +93,18 @@ impl Mixer {
     pub fn handle_metadata(&mut self, id: u32, objects: &ObjectManager) -> (Option<event::MixerEvent>, Option<event::MixerEvent>) {
       let metadata = objects.get_medatadata(&id).expect("Metadata to be registered");
       let mut changed = (None, None);
+
+      self.default_source_name = metadata.default_source.clone();
+      self.default_sink_name = metadata.default_sink.clone();
+
       if let Some(default_source) = &metadata.default_source {
-        let id = objects.list_nodes().find_map(|node| 
+        let id = objects.list_nodes().find_map(|node|{
           node.info.as_ref()
           .and_then(|info| info.name.as_deref())
           .is_some_and(|name| name == default_source.deref())
           .then_some(node.proxy_id)
-        );
+        });
+
         if self.default_source != id {
           self.default_source = id;
           changed.0.replace( event::MixerEvent::DefaultSourceChanged(event::DefaultSourceChanged(self.default_source)));
@@ -281,7 +290,6 @@ impl Mixer {
         node_id: u32,
         objects: &ObjectManager,
     ) -> Result<Option<(&MixerState, bool)>, AppError> {
-        
         let node = objects.get_node(&node_id).ok_or(AppError::new(
             ErrorKind::MixerNodeNotFound, 
             format!("Could not update mixer state. Node ({node_id}) not registered in ObjectManager"), 
@@ -292,6 +300,16 @@ impl Mixer {
         let out = match self.cache.entry(node.proxy_id) {
           Entry::Occupied(entry) =>{
             let state = entry.into_mut();
+            if self.default_source.is_none() 
+              && let Some(def_source_name) = self.default_sink_name.as_deref() 
+              &&  node.info.as_ref().and_then(|info| info.name.as_deref()).is_some_and(|name| name == def_source_name){
+                self.default_source = Some(node.proxy_id);
+            }
+            if self.default_sink.is_none() 
+              && let Some(def_sink_name) = self.default_sink_name.as_deref() 
+              &&  node.info.as_ref().and_then(|info| info.name.as_deref()).is_some_and(|name| name == def_sink_name){
+                self.default_sink= Some(node.proxy_id);
+            }
             if volume_target != state.volume_target {
               state.volume_target = volume_target;
             }            
@@ -340,6 +358,15 @@ impl Mixer {
           source: None
         }
       )?;
+
+
+      if node.info.as_ref().is_some_and(|info| info.name.as_deref() == self.default_sink_name.as_deref()){
+        self.default_sink = Some(node.proxy_id)
+      }
+      if node.info.as_ref().is_some_and(|info| info.name.as_deref() == self.default_source_name.as_deref()){
+        self.default_source = Some(node.proxy_id)
+      }
+
       match self.cache.entry(node.proxy_id) {
         Entry::Occupied(entry) => {
           let state = entry.into_mut(); 

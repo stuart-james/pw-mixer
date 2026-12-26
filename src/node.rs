@@ -122,6 +122,7 @@ impl std::fmt::Display for NodeInfo {
             write!(f, "\n card_profile_device: {id}")?;
         }
         let props = [
+            (&self.name, "name"),
             (&self.node_nick, "node_nick"),
             (&self.description, "description"),
             (&self.application_name, "application_name"),
